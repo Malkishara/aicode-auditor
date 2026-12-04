@@ -1,6 +1,6 @@
 from enum import Enum
 
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 
 class Severity(str, Enum):
@@ -37,3 +37,21 @@ class Report(BaseModel):
 
 class AuditRequest(BaseModel):
     url: HttpUrl
+
+
+class ChangedFile(BaseModel):
+    filename: str
+    status: str
+    additions: int
+    deletions: int
+    patch: str | None = None
+
+
+class PullRequestData(BaseModel):
+    title: str
+    description: str | None = None
+    author: str
+    base_branch: str
+    head_branch: str
+    files: list[ChangedFile] = Field(default_factory=list)
+    truncated: bool = False

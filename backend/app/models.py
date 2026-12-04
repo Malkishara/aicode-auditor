@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl
 
@@ -13,12 +14,15 @@ class Severity(str, Enum):
 
 class Finding(BaseModel):
     id: str
+    category: Literal["secret", "package", "pattern"]
     severity: Severity
     title: str
-    file_path: str
+    description: str
+    file: str
     line: int | None = None
-    explanation: str
-    suggested_fix: str
+    snippet: str | None = None
+    suggestion: str | None = None
+    source: Literal["rule"] = "rule"
 
 
 class FileRisk(BaseModel):

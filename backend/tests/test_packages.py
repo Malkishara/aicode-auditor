@@ -1,5 +1,130 @@
+import httpx
 import pytest
 
+from app.checks.packages import check_packages
+from app.models import ChangedFile
 
-def test_packages_placeholder() -> None:
-    pytest.skip("TODO: Add package verification tests.")
+
+def _file(filename: str, line: str) -> ChangedFile:
+    return ChangedFile(
+        filename=filename,
+        status="modified",
+        additions=1,
+        deletions=0,
+        patch=f"@@ -1,0 +1 @@\n+{line}\n",
+    )
+
+
+@pytest.mark.asyncio
+async def test_hallucinated_package_is_reported_from_pypi() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "pypi.org"
+        assert request.url.path == "/pypi/notareal-package-xyz-937/json"
+        return httpx.Response(404, request=request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages(
+            [_file("requirements.txt", "notareal_package_xyz_937==1.0")],
+            client=client,
+        )
+
+    assert len(findings) == 1
+    assert findings[0].title == "Possible hallucinated package (slopsquatting risk)"
+    assert findings[0].category == "package"
+    assert findings[0].severity.value == "critical"
+    assert findings[0].file == "requirements.txt"
+    assert findings[0].line == 1
+
+
+@pytest.mark.asyncio
+async def test_existing_npm_package_is_not_reported() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "registry.npmjs.org"
+        assert request.url.path == "/known-npm-package-349"
+        return httpx.Response(200, json={"name": "known-npm-package-349"}, request=request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages(
+            [_file("src/index.js", "import thing from 'known-npm-package-349'")],
+            client=client,
+        )
+
+    assert findings == []
+
+
+@pytest.mark.asyncio
+async def test_python_standard_library_import_is_ignored() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"Registry should not be called for stdlib: {request.url}")
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages(
+            [_file("src/example.py", "import json")],
+            client=client,
+        )
+
+    assert findings == []
+
+
+@pytest.mark.asyncio
+async def test_registry_network_error_does_not_report_package() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("registry unavailable", request=request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages(
+            [_file("src/example.py", "import network_failure_package_425")],
+            client=client,
+        )
+
+    assert findings == []
+
+
+@pytest.mark.asyncio
+async def test_import_mapping_node_builtins_and_package_json_dependencies() -> None:
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        return httpx.Response(200, json={}, request=request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages(
+            [
+                _file("src/example.py", "import yaml"),
+                _file("src/index.js", "import fs from 'node:fs'"),
+                _file("package.json", '"sample-dep-837": "^1.2.3",'),
+            ],
+            client=client,
+        )
+
+    assert findings == []
+    assert set(requested) == {"/pypi/pyyaml/json", "/sample-dep-837"}
+
+
+@pytest.mark.asyncio
+async def test_imported_python_package_mapping_detects_missing_package() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/pypi/beautifulsoup4/json"
+        return httpx.Response(404, request=request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages(
+            [_file("src/example.py", "from bs4 import BeautifulSoup")],
+            client=client,
+        )
+
+    assert len(findings) == 1
+    assert findings[0].description.find("beautifulsoup4") >= 0

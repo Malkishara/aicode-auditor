@@ -1,6 +1,7 @@
 import re
 
 from app.checks.diff_utils import iter_added_lines
+from app.checks.path_utils import is_test_path, matches_ignore_paths
 from app.models import ChangedFile, Finding, Severity
 
 _SPECIFIC_SECRET_PATTERNS = (
@@ -69,13 +70,26 @@ def _finding(
     )
 
 
-def check_secrets(files: list[ChangedFile]) -> list[Finding]:
+_TEST_SEVERITY = {
+    Severity.CRITICAL: Severity.HIGH,
+    Severity.HIGH: Severity.MEDIUM,
+    Severity.MEDIUM: Severity.LOW,
+    Severity.LOW: Severity.INFO,
+    Severity.INFO: Severity.INFO,
+}
+
+
+def check_secrets(
+    files: list[ChangedFile],
+    ignore_paths: list[str] | None = None,
+) -> list[Finding]:
     findings: list[Finding] = []
 
     for changed_file in files:
-        if not changed_file.patch:
+        if matches_ignore_paths(changed_file.filename, ignore_paths) or not changed_file.patch:
             continue
 
+        test_file = is_test_path(changed_file.filename)
         for line_number, added_line in iter_added_lines(changed_file.patch):
             if re.search(r"\bos\.environ\b|\bprocess\.env\b|\bos\.getenv\s*\(", added_line):
                 continue
@@ -127,6 +141,9 @@ def check_secrets(files: list[ChangedFile]) -> list[Finding]:
                 masked_line = masked_line[:start] + _mask(secret) + masked_line[end:]
 
             for start, _, _, rule_id, title, severity in secret_matches:
+                if test_file:
+                    severity = _TEST_SEVERITY[severity]
+                    title += " (test file)"
                 findings.append(
                     _finding(
                         changed_file.filename,

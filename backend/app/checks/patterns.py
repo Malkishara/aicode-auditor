@@ -2,6 +2,7 @@ import re
 from dataclasses import dataclass
 
 from app.checks.diff_utils import iter_added_lines
+from app.checks.path_utils import is_test_path, matches_ignore_paths
 from app.models import ChangedFile, Finding, Severity
 
 
@@ -114,15 +115,44 @@ _RULES = (
 )
 
 
-def check_patterns(files: list[ChangedFile]) -> list[Finding]:
+_TEST_SEVERITY = {
+    Severity.CRITICAL: Severity.HIGH,
+    Severity.HIGH: Severity.MEDIUM,
+    Severity.MEDIUM: Severity.LOW,
+    Severity.LOW: Severity.INFO,
+    Severity.INFO: Severity.INFO,
+}
+_RULE_DEFINITION_LINE = re.compile(
+    r"""^\s*(?:_RULES\s*=|_rule\s*\(|PatternRule\b|regex\s*=|re\.compile\s*\(|r['"])"""
+)
+
+
+def _is_own_rule_definition(path: str, line: str) -> bool:
+    normalized_path = path.replace("\\", "/").lower()
+    return normalized_path.startswith("backend/app/checks/") and bool(
+        _RULE_DEFINITION_LINE.search(line)
+    )
+
+
+def check_patterns(
+    files: list[ChangedFile],
+    ignore_paths: list[str] | None = None,
+) -> list[Finding]:
     findings: list[Finding] = []
 
     for changed_file in files:
         extension = "." + changed_file.filename.rsplit(".", 1)[-1].lower() if "." in changed_file.filename else ""
-        if extension not in _SUPPORTED_LANGUAGES or not changed_file.patch:
+        if (
+            matches_ignore_paths(changed_file.filename, ignore_paths)
+            or extension not in _SUPPORTED_LANGUAGES
+            or not changed_file.patch
+        ):
             continue
 
+        test_file = is_test_path(changed_file.filename)
         for line_number, added_line in iter_added_lines(changed_file.patch):
+            if _is_own_rule_definition(changed_file.filename, added_line):
+                continue
             for rule in _RULES:
                 if extension not in rule.languages or not rule.regex.search(added_line):
                     continue
@@ -131,13 +161,18 @@ def check_patterns(files: list[ChangedFile]) -> list[Finding]:
                     and re.search(r"\bSafeLoader\b", added_line, re.IGNORECASE)
                 ):
                     continue
+                severity = rule.severity
+                title = rule.title
+                if test_file:
+                    severity = _TEST_SEVERITY[severity]
+                    title += " (test file)"
                 findings.append(
                     Finding(
                         id=f"{rule.id}:{changed_file.filename}:{line_number}",
                         category="pattern",
-                        severity=rule.severity,
-                        title=rule.title,
-                        description=rule.title + " detected in an added line.",
+                        severity=severity,
+                        title=title,
+                        description=title + " detected in an added line.",
                         file=changed_file.filename,
                         line=line_number,
                         snippet=added_line.strip()[:240],

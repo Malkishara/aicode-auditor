@@ -1,7 +1,7 @@
 import pytest
 
 from app.checks.patterns import check_patterns
-from app.models import ChangedFile
+from app.models import ChangedFile, Severity
 
 
 def _file(line: str, filename: str) -> ChangedFile:
@@ -80,3 +80,53 @@ def test_patterns_ignore_removed_lines_and_unsupported_extensions() -> None:
     unsupported = _file("eval(value)", "notes.txt")
 
     assert check_patterns([removed, unsupported]) == []
+
+
+def test_test_file_findings_are_downgraded_and_labeled() -> None:
+    findings = check_patterns(
+        [_file("eval(user_input)", "src/__tests__/sample.test.ts")]
+    )
+
+    assert len(findings) == 1
+    assert findings[0].severity == Severity.MEDIUM
+    assert findings[0].title.endswith(" (test file)")
+
+
+@pytest.mark.parametrize(
+    ("line", "expected_severity"),
+    [
+        ('app = FastAPI(allow_origins=["*"])', Severity.LOW),
+        ("except:", Severity.INFO),
+    ],
+)
+def test_test_file_patterns_downgrade_each_severity_level(
+    line: str, expected_severity: Severity
+) -> None:
+    findings = check_patterns([_file(line, "tests/test_server.py")])
+
+    assert len(findings) == 1
+    assert findings[0].severity == expected_severity
+    assert findings[0].title.endswith(" (test file)")
+
+
+def test_ignore_paths_skips_pattern_findings() -> None:
+    findings = check_patterns(
+        [_file("eval(user_input)", "src/generated/output.js")],
+        ignore_paths=["**/generated/**"],
+    )
+
+    assert findings == []
+
+
+def test_own_rule_definitions_are_skipped_only_in_check_module_paths() -> None:
+    rule_definition = _file(
+        '_rule("dangerouslySetInnerHTML", r"\\bx\\b")',
+        "backend/app/checks/patterns.py",
+    )
+    matching_code = _file(
+        '_rule("dangerouslySetInnerHTML", r"\\bx\\b")',
+        "src/backend/app/checks/patterns.py",
+    )
+
+    assert check_patterns([rule_definition]) == []
+    assert check_patterns([matching_code])

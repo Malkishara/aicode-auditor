@@ -2,9 +2,9 @@ from app.checks.secrets import check_secrets
 from app.models import ChangedFile, Severity
 
 
-def _file(patch: str) -> ChangedFile:
+def _file(patch: str, filename: str = "src/settings.py") -> ChangedFile:
     return ChangedFile(
-        filename="src/settings.py",
+        filename=filename,
         status="modified",
         additions=1,
         deletions=0,
@@ -61,6 +61,45 @@ def test_all_secrets_on_one_line_are_masked_in_every_finding() -> None:
         assert first not in str(finding.model_dump())
         assert second not in str(finding.model_dump())
         assert "****" in (finding.snippet or "")
+
+
+def test_test_file_findings_are_downgraded_and_labeled() -> None:
+    aws_key = "AKIA1234567890ABCDEF"
+    findings = check_secrets(
+        [
+            _file(
+                f'@@ -1,0 +1 @@\n+AWS_ACCESS_KEY_ID = "{aws_key}"\n',
+                filename="tests/test_secrets.py",
+            )
+        ]
+    )
+
+    assert len(findings) == 1
+    assert findings[0].severity == Severity.HIGH
+    assert findings[0].title.endswith(" (test file)")
+
+
+def test_generic_test_secret_downgrades_from_high_to_medium() -> None:
+    findings = check_secrets(
+        [
+            _file(
+                '@@ -1,0 +1 @@\n+password = "very-long-password-value"\n',
+                filename="tests/test_settings.py",
+            )
+        ]
+    )
+
+    assert findings[0].severity == Severity.MEDIUM
+    assert findings[0].title.endswith(" (test file)")
+
+
+def test_ignore_paths_skips_secret_findings() -> None:
+    findings = check_secrets(
+        [_file('@@ -1,0 +1 @@\n+password = "very-long-password-value"\n')],
+        ignore_paths=["**/settings.py"],
+    )
+
+    assert findings == []
 
 
 def test_obvious_placeholders_and_environment_references_are_ignored() -> None:

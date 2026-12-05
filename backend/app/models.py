@@ -1,7 +1,8 @@
+from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
 
 
 class Severity(str, Enum):
@@ -14,7 +15,17 @@ class Severity(str, Enum):
 
 class Finding(BaseModel):
     id: str
-    category: Literal["secret", "package", "pattern"]
+    category: Literal[
+        "secret",
+        "package",
+        "pattern",
+        "security",
+        "hallucination",
+        "error_handling",
+        "logic",
+        "deprecated_api",
+        "maintainability",
+    ]
     severity: Severity
     title: str
     description: str
@@ -22,25 +33,55 @@ class Finding(BaseModel):
     line: int | None = None
     snippet: str | None = None
     suggestion: str | None = None
-    source: Literal["rule"] = "rule"
+    source: Literal["rule", "llm"] = "rule"
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class FileRisk(BaseModel):
-    file_path: str
-    risk_score: int
-    findings: list[Finding] = []
+    file: str
+    score: int = Field(ge=0, le=100)
+    level: Literal["low", "medium", "high", "critical"]
+    finding_count: int = Field(ge=0)
+    is_test_file: bool
+
+
+class ReportStats(BaseModel):
+    critical: int = 0
+    high: int = 0
+    medium: int = 0
+    low: int = 0
+    info: int = 0
+    files_analyzed: int = Field(ge=0)
+    truncated: bool
+
+
+class LLMMetadata(BaseModel):
+    provider: str
+    model: str
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    duration_seconds: float = Field(ge=0)
+    error: str | None = None
 
 
 class Report(BaseModel):
-    repository: str
-    pull_request_url: str
-    risk_score: int
-    findings: list[Finding] = []
-    files: list[FileRisk] = []
+    id: str
+    pr_url: str
+    pr_title: str
+    pr_author: str
+    created_at: datetime
+    risk_score: int = Field(ge=0, le=100)
+    risk_level: Literal["low", "medium", "high", "critical"]
+    summary: str
+    findings: list[Finding] = Field(default_factory=list)
+    file_risks: list[FileRisk] = Field(default_factory=list)
+    stats: ReportStats
+    llm: LLMMetadata
 
 
 class AuditRequest(BaseModel):
-    url: HttpUrl
+    pr_url: str
+    use_llm: bool = True
 
 
 class ChangedFile(BaseModel):

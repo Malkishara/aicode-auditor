@@ -7,10 +7,10 @@ from app.models import FileRisk, Finding, Severity
 RiskLevel = Literal["low", "medium", "high", "critical"]
 
 _SEVERITY_WEIGHTS = {
-    Severity.CRITICAL: 40,
-    Severity.HIGH: 20,
-    Severity.MEDIUM: 8,
-    Severity.LOW: 3,
+    Severity.CRITICAL: 30,
+    Severity.HIGH: 15,
+    Severity.MEDIUM: 6,
+    Severity.LOW: 2,
     Severity.INFO: 0,
 }
 

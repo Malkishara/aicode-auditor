@@ -26,10 +26,10 @@ def _finding(
 @pytest.mark.parametrize(
     ("severity", "expected"),
     [
-        (Severity.CRITICAL, 40),
-        (Severity.HIGH, 20),
-        (Severity.MEDIUM, 8),
-        (Severity.LOW, 3),
+        (Severity.CRITICAL, 30),
+        (Severity.HIGH, 15),
+        (Severity.MEDIUM, 6),
+        (Severity.LOW, 2),
         (Severity.INFO, 0),
     ],
 )
@@ -40,7 +40,7 @@ def test_severity_weights(severity: Severity, expected: int) -> None:
 def test_llm_confidence_scales_finding_weight() -> None:
     finding = _finding(Severity.HIGH, source="llm", confidence=0.5)
 
-    assert score_files([finding])[0].score == 10
+    assert score_files([finding])[0].score == 8
 
 
 def test_findings_in_test_files_are_discounted() -> None:
@@ -48,7 +48,7 @@ def test_findings_in_test_files_are_discounted() -> None:
 
     file_risk = score_files([finding])[0]
 
-    assert file_risk.score == 10
+    assert file_risk.score == 8
     assert file_risk.is_test_file is True
 
 

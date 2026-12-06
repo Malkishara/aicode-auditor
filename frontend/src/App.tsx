@@ -1,21 +1,19 @@
-import { useEffect, useState } from "react";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import SiteLayout from "./components/SiteLayout";
 import Home from "./pages/Home";
+import NotFound from "./pages/NotFound";
 import Report from "./pages/Report";
 
-type Route = "home" | "report";
-
-function getRoute(): Route {
-  return window.location.hash === "#/report" ? "report" : "home";
-}
-
 export default function App() {
-  const [route, setRoute] = useState<Route>(getRoute);
-
-  useEffect(() => {
-    const handleHashChange = () => setRoute(getRoute());
-    window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
-  }, []);
-
-  return route === "report" ? <Report /> : <Home />;
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route element={<SiteLayout />}>
+          <Route element={<Home />} path="/" />
+          <Route element={<Report />} path="/report/:id" />
+          <Route element={<NotFound />} path="*" />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
 }

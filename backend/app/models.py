@@ -51,6 +51,7 @@ class ReportStats(BaseModel):
     medium: int = 0
     low: int = 0
     info: int = 0
+    duplicates_dropped: int = Field(default=0, ge=0)
     files_analyzed: int = Field(ge=0)
     truncated: bool
 

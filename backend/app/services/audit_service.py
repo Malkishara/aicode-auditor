@@ -1,10 +1,12 @@
 import asyncio
+import re
 import time
 import uuid
 from collections import OrderedDict
 from datetime import datetime, timezone
 
 from app import config
+from app.checks.diff_utils import iter_added_lines
 from app.checks.packages import check_packages
 from app.checks.patterns import check_patterns
 from app.checks.secrets import check_secrets
@@ -31,6 +33,43 @@ _SEVERITY_ORDER = {
     Severity.LOW: 3,
     Severity.INFO: 4,
 }
+_TITLE_DEDUPE_KEYWORDS = (
+    ("aws", re.compile(r"(?<!\w)aws(?!\w)", re.IGNORECASE)),
+    ("eval", re.compile(r"(?<!\w)eval(?!\w)", re.IGNORECASE)),
+    (
+        "hallucinated package",
+        re.compile(r"(?<!\w)hallucinated[\s_-]+packages?(?!\w)", re.IGNORECASE),
+    ),
+    ("secret", re.compile(r"(?<!\w)secrets?(?!\w)", re.IGNORECASE)),
+    ("api key", re.compile(r"(?<!\w)api[\s_-]+keys?(?!\w)", re.IGNORECASE)),
+)
+_INFERENCE_STOP_WORDS = {
+    "added",
+    "allows",
+    "avoid",
+    "because",
+    "could",
+    "direct",
+    "does",
+    "ensure",
+    "found",
+    "issue",
+    "may",
+    "might",
+    "need",
+    "possible",
+    "potential",
+    "risk",
+    "risky",
+    "should",
+    "suggest",
+    "this",
+    "unsafe",
+    "using",
+    "value",
+    "vulnerability",
+    "vulnerable",
+}
 
 
 def get_report(report_id: str) -> Report | None:
@@ -46,32 +85,111 @@ def _store_report(report: Report) -> None:
 
 def _generated_summary(findings: list[Finding]) -> str:
     if not findings:
-        return "No issues found."
-    counts = {
-        severity: sum(finding.severity == severity for finding in findings)
-        for severity in Severity
-    }
+        return "No issues found"
     breakdown = ", ".join(
         f"{count} {severity.value}"
-        for severity, count in counts.items()
-        if count
+        for severity in (Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM)
+        if (count := sum(finding.severity == severity for finding in findings))
     )
-    return f"{len(findings)} issues found: {breakdown}"
+    summary = f"{len(findings)} issues found"
+    return f"{summary}: {breakdown}" if breakdown else summary
 
 
-def _llm_finding(finding: LLMFinding, index: int) -> Finding:
+def _summary_or_fallback(summary: str | None, findings: list[Finding]) -> str:
+    candidate = (summary or "").strip()
+    if len(candidate) < 40 or any(
+        candidate.casefold() in finding.title.casefold() for finding in findings
+    ):
+        return _generated_summary(findings)
+    return candidate
+
+
+def _infer_llm_line(finding: LLMFinding, pr: PullRequestData) -> int | None:
+    if finding.line is not None:
+        return finding.line
+
+    changed_file = next(
+        (changed_file for changed_file in pr.files if changed_file.filename == finding.file),
+        None,
+    )
+    if changed_file is None or changed_file.patch is None:
+        return None
+
+    tokens = {
+        token.casefold()
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9_]{2,}", f"{finding.title} {finding.description}")
+        if token.casefold() not in _INFERENCE_STOP_WORDS
+    }
+    if not tokens:
+        return None
+
+    matching_lines = {
+        line_number
+        for line_number, added_line in iter_added_lines(changed_file.patch)
+        if any(
+            re.search(
+                rf"(?<![A-Za-z0-9]){re.escape(token)}(?![A-Za-z0-9])",
+                added_line,
+                re.IGNORECASE,
+            )
+            for token in tokens
+        )
+    }
+    return next(iter(matching_lines)) if len(matching_lines) == 1 else None
+
+
+def _llm_finding(
+    finding: LLMFinding,
+    index: int,
+    pr: PullRequestData,
+) -> Finding:
+    line = _infer_llm_line(finding, pr)
     return Finding(
-        id=f"llm:{index}:{finding.file}:{finding.line or 0}",
+        id=f"llm:{index}:{finding.file}:{line or 0}",
         category=finding.category,
         severity=finding.severity,
         title=finding.title,
         description=finding.description,
         file=finding.file,
-        line=finding.line,
+        line=line,
         suggestion=finding.suggestion,
         source="llm",
         confidence=finding.confidence,
     )
+
+
+def _is_duplicate_llm_finding(
+    llm_finding: Finding,
+    rule_findings: list[Finding],
+) -> bool:
+    for rule_finding in rule_findings:
+        if llm_finding.file != rule_finding.file:
+            continue
+        if (
+            llm_finding.line is not None
+            and rule_finding.line is not None
+            and llm_finding.line == rule_finding.line
+        ):
+            return True
+
+        for _, pattern in _TITLE_DEDUPE_KEYWORDS:
+            if pattern.search(llm_finding.title) and pattern.search(rule_finding.title):
+                return True
+    return False
+
+
+def _dedupe_llm_findings(
+    rule_findings: list[Finding],
+    llm_findings: list[Finding],
+) -> tuple[list[Finding], int]:
+    unique_findings: list[Finding] = []
+    dropped_count = 0
+    for finding in llm_findings:
+        if _is_duplicate_llm_finding(finding, rule_findings):
+            dropped_count += 1
+        else:
+            unique_findings.append(finding)
+    return unique_findings, dropped_count
 
 
 async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
@@ -97,6 +215,7 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
     llm_error: str | None = None
     llm_summary: str | None = None
     llm_duration = 0.0
+    duplicates_dropped = 0
     if use_llm:
         started = time.perf_counter()
         try:
@@ -106,10 +225,14 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
             input_tokens = int(usage.get("input_tokens", 0))
             output_tokens = int(usage.get("output_tokens", 0))
             llm_summary = review.summary
-            findings.extend(
-                _llm_finding(finding, index)
-                for index, finding in enumerate(review.findings)
+            llm_findings, duplicates_dropped = _dedupe_llm_findings(
+                rule_findings,
+                [
+                    _llm_finding(finding, index, pr)
+                    for index, finding in enumerate(review.findings)
+                ],
             )
+            findings.extend(llm_findings)
         except Exception as exc:
             llm_duration = time.perf_counter() - started
             llm_error = str(exc) or type(exc).__name__
@@ -117,15 +240,14 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
     findings.sort(key=lambda finding: (_SEVERITY_ORDER[finding.severity], finding.file))
     file_risks = score_files(findings)
     risk_score, risk_level = score_report(file_risks)
-    summary = llm_summary or _generated_summary(findings)
-    if llm_error is not None:
-        summary = f"AI review was unavailable. {_generated_summary(findings)}"
+    summary = _summary_or_fallback(llm_summary, findings)
 
     stats = ReportStats(
         **{
             severity.value: sum(finding.severity == severity for finding in findings)
             for severity in Severity
         },
+        duplicates_dropped=duplicates_dropped,
         files_analyzed=len(pr.files),
         truncated=pr.truncated,
     )

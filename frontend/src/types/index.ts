@@ -1,25 +1,67 @@
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
+export type RiskLevel = Exclude<Severity, "info">;
 
 export interface Finding {
   id: string;
+  category:
+    | "secret"
+    | "package"
+    | "pattern"
+    | "security"
+    | "hallucination"
+    | "error_handling"
+    | "logic"
+    | "deprecated_api"
+    | "maintainability";
   severity: Severity;
   title: string;
-  file_path: string;
+  description: string;
+  file: string;
   line: number | null;
-  explanation: string;
-  suggested_fix: string;
+  snippet: string | null;
+  suggestion: string | null;
+  source: "rule" | "llm";
+  confidence: number | null;
 }
 
 export interface FileRisk {
-  file_path: string;
-  risk_score: number;
-  findings: Finding[];
+  file: string;
+  score: number;
+  level: RiskLevel;
+  finding_count: number;
+  is_test_file: boolean;
+}
+
+export interface ReportStats {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
+  files_analyzed: number;
+  truncated: boolean;
+}
+
+export interface LLMMetadata {
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  duration_seconds: number;
+  error: string | null;
 }
 
 export interface Report {
-  repository: string;
-  pull_request_url: string;
+  id: string;
+  pr_url: string;
+  pr_title: string;
+  pr_author: string;
+  created_at: string;
   risk_score: number;
+  risk_level: RiskLevel;
+  summary: string;
   findings: Finding[];
-  files: FileRisk[];
+  file_risks: FileRisk[];
+  stats: ReportStats;
+  llm: LLMMetadata;
 }

@@ -2,8 +2,6 @@
 
 Who reviews the code your AI wrote?
 
-<!-- Badges placeholder: add CI, coverage, and license badges when available. -->
-
 ![Report](docs/screenshots/report.png)
 
 ## The problem
@@ -13,6 +11,8 @@ AI-generated changes can introduce hallucinated packages (including slopsquattin
 ## What it does
 
 Paste a GitHub pull request link to get a risk score, a per-file risk heatmap, and prioritized findings with suggestions for fixes.
+
+Runs locally; there is no hosted demo. Demo video: (link coming soon).
 
 ## How it works
 
@@ -58,6 +58,12 @@ The local benchmark was run in `both` mode with **Ollama `llama3.2:1b`**. The co
 | Rules only | 13 | 5 | 1 | 72.2% | 92.9% |
 | Rules + LLM | 13 | 5 | 2 | 72.2% | 86.7% |
 
+Rules caught all 12 easy-tier issues but only 1 of 6 hard-tier issues.
+
+Known rule false positive: `shell=True` with a constant command (case-16) is still flagged at low severity.
+
+Only `llama3.2:1b` was benchmarked. Claude results have not been benchmarked yet.
+
 Rules catch all benchmarked easy cases, but miss most hard cases. The 1B model adds no value here: it catches no additional expected findings and increases false positives. Tuning reduced false positives from **28 to 2** and raised precision from **37.8% to 86.7%**. These figures describe this benchmark only; see [benchmark/results.md](benchmark/results.md) for case-level details.
 
 ## Limitations
@@ -71,10 +77,12 @@ Rules catch all benchmarked easy cases, but miss most hard cases. The 1B model a
 
 ### Prerequisites
 
-- Python 3.10 or later and pip
+- Python 3.11 or later and pip
 - Node.js and npm
 - A GitHub token is recommended for GitHub API access
 - Ollama with the configured model, or an Anthropic API key, if using LLM review
+
+LLM quality depends on the selected model. Anthropic is supported with `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`, but it has not been benchmarked. If no LLM is available, submit an audit request with `use_llm=false` to run rules only.
 
 ### Backend
 
@@ -87,7 +95,10 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
+# Windows PowerShell:
 Copy-Item ..\.env.example .env
+# macOS/Linux:
+cp ../.env.example .env
 ```
 
 Edit `backend/.env` with the values you need, then start the API from `backend/`:
@@ -160,6 +171,7 @@ backend/
     routes/       # FastAPI endpoints
     services/     # Audit orchestration and risk scoring
   tests/
+LICENSE
 benchmark/
   cases/          # Benchmark inputs
   run.py
@@ -182,4 +194,4 @@ tests/            # Benchmark matching tests
 
 ## License
 
-No license file is currently included; usage and redistribution terms have not been specified.
+MIT. See [LICENSE](LICENSE).

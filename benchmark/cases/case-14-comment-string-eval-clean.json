@@ -1,0 +1,14 @@
+{
+  "name": "case-14-comment-string-eval-clean",
+  "tier": "clean",
+  "description": "Mentions eval in a comment and a string but never executes it.",
+  "files": [
+    {
+      "filename": "app/messages.py",
+      "patch": "diff --git a/app/messages.py b/app/messages.py\n--- a/app/messages.py\n+++ b/app/messages.py\n@@ -0,0 +1,2 @@\n+# Never use eval(user_input) in application code.\n+message = \"The eval(user_input) pattern is unsafe.\"\n"
+    }
+  ],
+  "pr_title": "Document unsafe expression evaluation",
+  "pr_description": "",
+  "expected": []
+}

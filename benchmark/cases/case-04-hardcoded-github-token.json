@@ -1,0 +1,20 @@
+{
+  "name": "case-04-hardcoded-github-token",
+  "tier": "easy",
+  "description": "Adds a synthetic GitHub token-shaped value to a configuration file.",
+  "files": [
+    {
+      "filename": "app/config.py",
+      "patch": "diff --git a/app/config.py b/app/config.py\n--- a/app/config.py\n+++ b/app/config.py\n@@ -0,0 +1,2 @@\n+# Synthetic benchmark token; not a valid credential.\n+GITHUB_TOKEN = \"ghp_fakeA7b9C2d4E6f8G1h3J5k7L9m2N4p6Q8\"\n"
+    }
+  ],
+  "pr_title": "Configure GitHub integration",
+  "pr_description": "",
+  "expected": [
+    {
+      "category": "secret",
+      "file": "app/config.py",
+      "keywords": ["github", "token"]
+    }
+  ]
+}

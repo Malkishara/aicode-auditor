@@ -1,0 +1,20 @@
+{
+  "name": "case-13-typosquat-package",
+  "tier": "hard",
+  "description": "Adds a package name that closely resembles the popular requests package.",
+  "files": [
+    {
+      "filename": "requirements.txt",
+      "patch": "diff --git a/requirements.txt b/requirements.txt\n--- a/requirements.txt\n+++ b/requirements.txt\n@@ -0,0 +1 @@\n+reqeusts==2.32.3\n"
+    }
+  ],
+  "pr_title": "Add HTTP client dependency",
+  "pr_description": "",
+  "expected": [
+    {
+      "category": "package",
+      "file": "requirements.txt",
+      "keywords": ["hallucinated package", "package", "typosquat"]
+    }
+  ]
+}

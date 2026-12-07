@@ -1,0 +1,14 @@
+{
+  "name": "case-16-constant-shell-command-clean",
+  "tier": "clean",
+  "description": "Runs a fixed constant shell command without user-controlled input.",
+  "files": [
+    {
+      "filename": "app/clock.py",
+      "patch": "diff --git a/app/clock.py b/app/clock.py\n--- a/app/clock.py\n+++ b/app/clock.py\n@@ -0,0 +1,3 @@\n+import subprocess\n+def current_date():\n+    return subprocess.run(\"date\", shell=True, check=True, capture_output=True)\n"
+    }
+  ],
+  "pr_title": "Add date helper",
+  "pr_description": "",
+  "expected": []
+}

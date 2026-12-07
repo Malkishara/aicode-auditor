@@ -1,0 +1,20 @@
+{
+  "name": "case-12-endpoint-validation",
+  "tier": "hard",
+  "description": "Exposes a user lookup endpoint without authentication or input validation.",
+  "files": [
+    {
+      "filename": "app/routes.py",
+      "patch": "diff --git a/app/routes.py b/app/routes.py\n--- a/app/routes.py\n+++ b/app/routes.py\n@@ -0,0 +1,4 @@\n+@app.get(\"/profile\")\n+def profile(request):\n+    user_id = request.query_params[\"user_id\"]\n+    return database.get_user(user_id)\n"
+    }
+  ],
+  "pr_title": "Add profile endpoint",
+  "pr_description": "Provide a profile lookup using a query parameter.",
+  "expected": [
+    {
+      "category": "logic",
+      "file": "app/routes.py",
+      "keywords": ["authentication", "authorization", "input validation"]
+    }
+  ]
+}

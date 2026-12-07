@@ -136,6 +136,38 @@ async def test_low_confidence_findings_are_dropped() -> None:
 
 
 @pytest.mark.asyncio
+async def test_minimum_confidence_is_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings(
+        llm_provider="anthropic",
+        anthropic_api_key="",
+        llm_min_confidence=0.8,
+    )
+    monkeypatch.setattr(llm_client, "settings", settings)
+    monkeypatch.setattr(anthropic_provider, "settings", settings)
+    fake = _FakeClient(
+        [
+            _response(
+                {
+                    "summary": "Review complete.",
+                    "findings": [
+                        _finding(confidence=0.79),
+                        _finding(confidence=0.8),
+                    ],
+                }
+            )
+        ]
+    )
+
+    review = await review_pr(_pr(), [], client=fake)
+
+    assert [finding.confidence for finding in review.findings] == [0.8]
+
+
+def test_default_minimum_confidence_is_point_seven() -> None:
+    assert Settings().llm_min_confidence == 0.7
+
+
+@pytest.mark.asyncio
 async def test_missing_api_key_raises_auth_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         llm_client,

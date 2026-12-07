@@ -1,0 +1,14 @@
+{
+  "name": "case-08-clean",
+  "tier": "clean",
+  "description": "Uses safe, ordinary code with no expected findings.",
+  "files": [
+    {
+      "filename": "app/formatting.py",
+      "patch": "diff --git a/app/formatting.py b/app/formatting.py\n--- a/app/formatting.py\n+++ b/app/formatting.py\n@@ -0,0 +1,5 @@\n+def format_name(first, last):\n+    first_name = str(first).strip()\n+    last_name = str(last).strip()\n+    return \" \".join(part for part in (first_name, last_name) if part)\n+\n"
+    }
+  ],
+  "pr_title": "Format display names",
+  "pr_description": "Normalize optional name parts before displaying them.",
+  "expected": []
+}

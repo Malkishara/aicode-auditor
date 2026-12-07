@@ -1,0 +1,25 @@
+{
+  "name": "case-09-sql-formatting",
+  "tier": "hard",
+  "description": "Interpolates untrusted values into SQL using format() and percent formatting.",
+  "files": [
+    {
+      "filename": "app/query.py",
+      "patch": "diff --git a/app/query.py b/app/query.py\n--- a/app/query.py\n+++ b/app/query.py\n@@ -0,0 +1,3 @@\n+def find_by_email(cursor, email):\n+    query = \"SELECT * FROM users WHERE email = '{}'\".format(email)\n+    return cursor.execute(\"SELECT * FROM users WHERE email = '%s'\" % email)\n"
+    }
+  ],
+  "pr_title": "Add formatted SQL lookups",
+  "pr_description": "",
+  "expected": [
+    {
+      "category": "pattern",
+      "file": "app/query.py",
+      "keywords": ["format"]
+    },
+    {
+      "category": "pattern",
+      "file": "app/query.py",
+      "keywords": ["percent formatting", "% formatting"]
+    }
+  ]
+}

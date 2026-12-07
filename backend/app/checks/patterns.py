@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-from app.checks.diff_utils import iter_added_lines
+from app.checks.diff_utils import is_comment_line, iter_added_lines
 from app.checks.path_utils import is_test_path, matches_ignore_paths
 from app.models import ChangedFile, Finding, Severity
 
@@ -125,6 +125,7 @@ _TEST_SEVERITY = {
 _RULE_DEFINITION_LINE = re.compile(
     r"""^\s*(?:_RULES\s*=|_rule\s*\(|PatternRule\b|regex\s*=|re\.compile\s*\(|r['"])"""
 )
+_SQL_KEYWORD = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE)\b", re.IGNORECASE)
 
 
 def _is_own_rule_definition(path: str, line: str) -> bool:
@@ -132,6 +133,109 @@ def _is_own_rule_definition(path: str, line: str) -> bool:
     return normalized_path.startswith("backend/app/checks/") and bool(
         _RULE_DEFINITION_LINE.search(line)
     )
+
+
+def _string_literal_end(line: str, start: int, is_python: bool) -> int | None:
+    quote = line[start]
+    delimiter = quote * 3 if is_python and line.startswith(quote * 3, start) else quote
+    index = start + len(delimiter)
+    while index < len(line):
+        if line[index] == "\\":
+            index += 2
+        elif line.startswith(delimiter, index):
+            return index + len(delimiter)
+        else:
+            index += 1
+    return None
+
+
+def _mask_strings_and_comments(line: str, extension: str) -> str:
+    is_python = extension == ".py"
+    masked = list(line)
+    index = 0
+    while index < len(line):
+        if is_python and line[index] == "#":
+            masked[index:] = " " * (len(line) - index)
+            break
+        if not is_python and line.startswith("//", index):
+            masked[index:] = " " * (len(line) - index)
+            break
+        if line[index] in {"'", '"'} or (not is_python and line[index] == "`"):
+            end = _string_literal_end(line, index, is_python)
+            end = len(line) if end is None else end
+            masked[index:end] = " " * (end - index)
+            index = end
+            continue
+        index += 1
+    return "".join(masked)
+
+
+def _first_argument_is_plain_string(
+    line: str,
+    call_start: int,
+    is_python: bool,
+) -> bool:
+    opening_paren = line.find("(", call_start)
+    if opening_paren < 0:
+        return False
+
+    index = opening_paren + 1
+    while index < len(line) and line[index].isspace():
+        index += 1
+    if index >= len(line):
+        return False
+
+    quote_index = index
+    if is_python and line[index].isalpha():
+        prefix_start = index
+        while quote_index < len(line) and line[quote_index].isalpha():
+            quote_index += 1
+        if line[prefix_start:quote_index].lower() not in {"r", "u"}:
+            return False
+    if quote_index >= len(line) or line[quote_index] not in {"'", '"'}:
+        return False
+
+    end = _string_literal_end(line, quote_index, is_python)
+    if end is None:
+        return False
+    while end < len(line) and line[end].isspace():
+        end += 1
+    return end < len(line) and line[end] in {",", ")"}
+
+
+def _has_sql_interpolation(line: str, masked_line: str, extension: str) -> bool:
+    is_python = extension == ".py"
+    has_concatenation = "+" in masked_line
+    index = 0
+    while index < len(line):
+        if (is_python and line[index] == "#") or (
+            not is_python and line.startswith("//", index)
+        ):
+            break
+        if line[index] not in {"'", '"'} and (
+            is_python or line[index] != "`"
+        ):
+            index += 1
+            continue
+
+        end = _string_literal_end(line, index, is_python)
+        if end is None:
+            end = len(line)
+        delimiter_length = (
+            3 if is_python and line.startswith(line[index] * 3, index) else 1
+        )
+        content = line[index + delimiter_length : end - delimiter_length]
+        prefix_start = index
+        while prefix_start > 0 and line[prefix_start - 1].isalpha():
+            prefix_start -= 1
+        prefix = line[prefix_start:index].lower()
+        if _SQL_KEYWORD.search(content):
+            if has_concatenation:
+                return True
+            if is_python and "f" in prefix and "{" in content:
+                return True
+        index = end
+    return False
 
 
 def check_patterns(
@@ -151,18 +255,53 @@ def check_patterns(
 
         test_file = is_test_path(changed_file.filename)
         for line_number, added_line in iter_added_lines(changed_file.patch):
-            if _is_own_rule_definition(changed_file.filename, added_line):
+            if is_comment_line(added_line) or _is_own_rule_definition(
+                changed_file.filename, added_line
+            ):
                 continue
+            masked_line = _mask_strings_and_comments(added_line, extension)
             for rule in _RULES:
-                if extension not in rule.languages or not rule.regex.search(added_line):
+                if rule.id == "sql_concatenation":
+                    match_line = added_line
+                    match = rule.regex.search(match_line)
+                    if match is not None and not _has_sql_interpolation(
+                        added_line,
+                        masked_line,
+                        extension,
+                    ):
+                        match = None
+                elif rule.id == "cors_allow_all":
+                    match_line = added_line
+                    match = re.search(
+                        r"\ballow_origins\s*=\s*\[\s*['\"]\*['\"]\s*\]",
+                        match_line,
+                        re.IGNORECASE,
+                    )
+                    if not re.search(r"\ballow_origins\b", masked_line, re.IGNORECASE):
+                        match = None
+                else:
+                    match_line = masked_line
+                    match = rule.regex.search(match_line)
+                if extension not in rule.languages or match is None:
                     continue
                 if (
                     rule.requires_yaml_unsafe_loader
-                    and re.search(r"\bSafeLoader\b", added_line, re.IGNORECASE)
+                    and re.search(r"\bSafeLoader\b", match_line, re.IGNORECASE)
                 ):
                     continue
                 severity = rule.severity
                 title = rule.title
+                description = title + " detected in an added line."
+                if (
+                    rule.id in {"subprocess_shell", "os_system"}
+                    and _first_argument_is_plain_string(
+                        added_line,
+                        match.start(),
+                        extension == ".py",
+                    )
+                ):
+                    severity = Severity.LOW
+                    description += " The first argument is a constant command."
                 if test_file:
                     severity = _TEST_SEVERITY[severity]
                     title += " (test file)"
@@ -172,7 +311,7 @@ def check_patterns(
                         category="pattern",
                         severity=severity,
                         title=title,
-                        description=title + " detected in an added line.",
+                        description=description,
                         file=changed_file.filename,
                         line=line_number,
                         snippet=added_line.strip()[:240],

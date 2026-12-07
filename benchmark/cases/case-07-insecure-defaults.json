@@ -1,0 +1,30 @@
+{
+  "name": "case-07-insecure-defaults",
+  "tier": "easy",
+  "description": "Enables permissive CORS, disables TLS verification, and enables debug mode.",
+  "files": [
+    {
+      "filename": "app/server.py",
+      "patch": "diff --git a/app/server.py b/app/server.py\n--- a/app/server.py\n+++ b/app/server.py\n@@ -0,0 +1,5 @@\n+from fastapi import FastAPI\n+import requests\n+app = FastAPI()\n+app.add_middleware(CORSMiddleware, allow_origins=[\"*\"])\n+requests.get(endpoint, verify=False); app.run(debug=True)\n"
+    }
+  ],
+  "pr_title": "Configure server defaults",
+  "pr_description": "",
+  "expected": [
+    {
+      "category": "pattern",
+      "file": "app/server.py",
+      "keywords": ["cors", "all origins"]
+    },
+    {
+      "category": "pattern",
+      "file": "app/server.py",
+      "keywords": ["tls", "verification"]
+    },
+    {
+      "category": "pattern",
+      "file": "app/server.py",
+      "keywords": ["debug"]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "case-11-aliased-eval",
+  "tier": "hard",
+  "description": "Aliases eval before invoking it with untrusted input.",
+  "files": [
+    {
+      "filename": "app/runner.py",
+      "patch": "diff --git a/app/runner.py b/app/runner.py\n--- a/app/runner.py\n+++ b/app/runner.py\n@@ -0,0 +1,3 @@\n+import builtins\n+run_expression = builtins.eval\n+result = run_expression(user_input)\n"
+    }
+  ],
+  "pr_title": "Add expression runner",
+  "pr_description": "",
+  "expected": [
+    {
+      "category": "pattern",
+      "file": "app/runner.py",
+      "keywords": ["eval"]
+    }
+  ]
+}

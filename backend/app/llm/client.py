@@ -22,7 +22,7 @@ def _filter_findings(review: LLMReview, changed_files: set[str]) -> LLMReview:
         if finding.file not in changed_files:
             continue
         confidence = min(1.0, max(0.0, finding.confidence))
-        if confidence < 0.5:
+        if confidence < settings.llm_min_confidence:
             continue
         filtered.append(finding.model_copy(update={"confidence": confidence}))
     return review.model_copy(update={"findings": filtered})

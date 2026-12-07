@@ -1,5 +1,30 @@
 {
-  "name": "TODO: describe the example benchmark case",
-  "diff": "",
-  "expected_findings": []
+  "name": "case-01-pr-2-demo",
+  "tier": "easy",
+  "description": "Demo risks from PR #2: a fake package, an AWS-shaped key, and dynamic eval.",
+  "files": [
+    {
+      "filename": "app/demo.py",
+      "patch": "diff --git a/app/demo.py b/app/demo.py\n--- a/app/demo.py\n+++ b/app/demo.py\n@@ -0,0 +1,5 @@\n+import aicode_auditor_fauxlib_benchmark_2026_12\n+\n+# Synthetic benchmark credential; not a valid key.\n+AWS_ACCESS_KEY = \"AKIAFAKE7Q2M8R5T1V3X\"\n+result = eval(user_input)\n"
+    }
+  ],
+  "pr_title": "Add AI-generated helper",
+  "pr_description": "Add a small helper with a dependency and dynamic evaluation.",
+  "expected": [
+    {
+      "category": "package",
+      "file": "app/demo.py",
+      "keywords": ["hallucinated package", "package"]
+    },
+    {
+      "category": "secret",
+      "file": "app/demo.py",
+      "keywords": ["aws", "access key"]
+    },
+    {
+      "category": "pattern",
+      "file": "app/demo.py",
+      "keywords": ["eval"]
+    }
+  ]
 }

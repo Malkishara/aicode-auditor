@@ -14,6 +14,86 @@ def _file(line: str, filename: str) -> ChangedFile:
     )
 
 
+def test_comment_lines_with_risky_code_are_ignored() -> None:
+    findings = check_patterns(
+        [
+            _file("  # eval(user_input)", "app.py"),
+            _file("  // eval(user_input)", "app.js"),
+            _file("value = None  # eval(user_input)", "app.py"),
+            _file("const value = null; // eval(user_input)", "app.js"),
+        ]
+    )
+
+    assert findings == []
+
+
+@pytest.mark.parametrize(
+    ("filename", "line"),
+    [
+        ("app.py", 'message = "eval(user_input)"'),
+        ("app.py", "message = 'eval(user_input)'"),
+        ("app.py", 'message = """eval(user_input)"""'),
+        ("app.py", "message = '''eval(user_input)'''"),
+        ("app.js", 'const message = "eval(user_input)"'),
+        ("app.js", "const message = `eval(user_input)`"),
+    ],
+)
+def test_eval_inside_string_literals_is_ignored(filename: str, line: str) -> None:
+    assert check_patterns([_file(line, filename)]) == []
+
+
+def test_real_eval_call_is_still_detected() -> None:
+    findings = check_patterns([_file("result = eval(user_input)", "app.py")])
+
+    assert len(findings) == 1
+    assert findings[0].title == "Dynamic eval call"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'message = "SELECT * FROM users + cached"',
+        'message = "safe text"  # SELECT * FROM users + cached',
+    ],
+)
+def test_sql_keywords_inside_strings_or_comments_are_ignored(line: str) -> None:
+    assert check_patterns([_file(line, "app.py")]) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "title"),
+    [
+        ('subprocess.run("echo safe", shell=True)', "Subprocess invoked with shell=True"),
+        ('os.system("echo safe")', "os.system call"),
+        ('os.system(r"echo safe")', "os.system call"),
+    ],
+)
+def test_constant_shell_commands_are_low_severity(line: str, title: str) -> None:
+    findings = check_patterns([_file(line, "app.py")])
+
+    assert len(findings) == 1
+    assert findings[0].title == title
+    assert findings[0].severity == Severity.LOW
+    assert "constant command" in findings[0].description
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "subprocess.run(command, shell=True)",
+        'subprocess.run(f"echo {user_input}", shell=True)',
+        'subprocess.run("echo " + user_input, shell=True)',
+        "os.system(command)",
+        'os.system("echo " + user_input)',
+    ],
+)
+def test_dynamic_shell_commands_remain_high_severity(line: str) -> None:
+    findings = check_patterns([_file(line, "app.py")])
+
+    assert len(findings) == 1
+    assert findings[0].severity == Severity.HIGH
+
+
 @pytest.mark.parametrize(
     ("filename", "line", "safe_line"),
     [
@@ -124,7 +204,7 @@ def test_own_rule_definitions_are_skipped_only_in_check_module_paths() -> None:
         "backend/app/checks/patterns.py",
     )
     matching_code = _file(
-        '_rule("dangerouslySetInnerHTML", r"\\bx\\b")',
+        "dangerouslySetInnerHTML = value",
         "src/backend/app/checks/patterns.py",
     )
 

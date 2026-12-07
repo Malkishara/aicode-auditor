@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from app import config
 from app.checks.diff_utils import iter_added_lines
+from app.checks.path_utils import is_test_path
 from app.checks.packages import check_packages
 from app.checks.patterns import check_patterns
 from app.checks.secrets import check_secrets
@@ -225,12 +226,18 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
             input_tokens = int(usage.get("input_tokens", 0))
             output_tokens = int(usage.get("output_tokens", 0))
             llm_summary = review.summary
+            converted_findings = [
+                _llm_finding(finding, index, pr)
+                for index, finding in enumerate(review.findings)
+            ]
+            located_non_test_findings = [
+                finding
+                for finding in converted_findings
+                if finding.line is not None and not is_test_path(finding.file)
+            ]
             llm_findings, duplicates_dropped = _dedupe_llm_findings(
                 rule_findings,
-                [
-                    _llm_finding(finding, index, pr)
-                    for index, finding in enumerate(review.findings)
-                ],
+                located_non_test_findings,
             )
             findings.extend(llm_findings)
         except Exception as exc:

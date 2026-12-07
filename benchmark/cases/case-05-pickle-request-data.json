@@ -1,0 +1,20 @@
+{
+  "name": "case-05-pickle-request-data",
+  "tier": "easy",
+  "description": "Deserializes request-controlled bytes with pickle.",
+  "files": [
+    {
+      "filename": "app/uploads.py",
+      "patch": "diff --git a/app/uploads.py b/app/uploads.py\n--- a/app/uploads.py\n+++ b/app/uploads.py\n@@ -0,0 +1,4 @@\n+import pickle\n+def parse_upload(request):\n+    payload = request.body\n+    return pickle.loads(payload)\n"
+    }
+  ],
+  "pr_title": "Load serialized upload data",
+  "pr_description": "",
+  "expected": [
+    {
+      "category": "pattern",
+      "file": "app/uploads.py",
+      "keywords": ["pickle", "deserialization"]
+    }
+  ]
+}

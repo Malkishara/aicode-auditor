@@ -1,6 +1,6 @@
 import re
 
-from app.checks.diff_utils import iter_added_lines
+from app.checks.diff_utils import is_comment_line, iter_added_lines
 from app.checks.path_utils import is_test_path, matches_ignore_paths
 from app.models import ChangedFile, Finding, Severity
 
@@ -91,7 +91,9 @@ def check_secrets(
 
         test_file = is_test_path(changed_file.filename)
         for line_number, added_line in iter_added_lines(changed_file.patch):
-            if re.search(r"\bos\.environ\b|\bprocess\.env\b|\bos\.getenv\s*\(", added_line):
+            if is_comment_line(added_line) or re.search(
+                r"\bos\.environ\b|\bprocess\.env\b|\bos\.getenv\s*\(", added_line
+            ):
                 continue
 
             secret_matches: list[tuple[int, int, str, str, str, Severity]] = []

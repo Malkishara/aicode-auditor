@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 import httpx
 
-from app.checks.diff_utils import iter_added_lines
+from app.checks.diff_utils import is_comment_line, iter_added_lines
 from app.models import ChangedFile, Finding, Severity
 
 _PYTHON_IMPORT_TO_PACKAGE = {
@@ -152,6 +152,8 @@ def _extract_references(files: list[ChangedFile]) -> list[PackageReference]:
             continue
 
         for line_number, line in iter_added_lines(changed_file.patch):
+            if is_comment_line(line):
+                continue
             if filename.endswith(".py"):
                 for import_name in _extract_python_imports(line):
                     _add_reference(

@@ -12,6 +12,16 @@ def _file(patch: str, filename: str = "src/settings.py") -> ChangedFile:
     )
 
 
+def test_comment_lines_with_secret_values_are_ignored() -> None:
+    patch = (
+        "@@ -1,0 +1,2 @@\n"
+        '+# GITHUB_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"\n'
+        '+  // AWS_ACCESS_KEY_ID = "AKIA1234567890ABCDEF"\n'
+    )
+
+    assert check_secrets([_file(patch)]) == []
+
+
 def test_real_credential_patterns_are_detected_and_masked() -> None:
     aws_key = "AKIA1234567890ABCDEF"
     github_token = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"

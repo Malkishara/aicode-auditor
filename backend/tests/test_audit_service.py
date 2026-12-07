@@ -92,6 +92,7 @@ async def test_run_audit_completes_flow_and_merges_sorted_findings(
             findings=[
                 LLMFinding(
                     file="src/app.py",
+                    line=1,
                     category="logic",
                     severity=Severity.CRITICAL,
                     title="Logic flaw",
@@ -101,6 +102,7 @@ async def test_run_audit_completes_flow_and_merges_sorted_findings(
                 ),
                 LLMFinding(
                     file="src/app.py",
+                    line=1,
                     category="security",
                     severity=Severity.HIGH,
                     title="AWS secret exposure",
@@ -177,6 +179,60 @@ async def test_use_llm_false_skips_review(monkeypatch: pytest.MonkeyPatch) -> No
     assert report.summary == "No issues found"
     assert report.llm.error is None
     assert report.llm.input_tokens == 0
+
+
+@pytest.mark.asyncio
+async def test_unlocated_and_test_file_llm_findings_are_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pr = _pr()
+    pr.files.append(
+        ChangedFile(
+            filename="tests/test_app.py",
+            status="modified",
+            additions=1,
+            deletions=0,
+            patch="@@ -0,0 +1 @@\n+test_call()\n",
+        )
+    )
+    monkeypatch.setattr(audit_service, "fetch_pr", lambda *args: _async_value(pr))
+    monkeypatch.setattr(audit_service, "check_secrets", lambda files: [])
+    monkeypatch.setattr(audit_service, "check_patterns", lambda files: [])
+    monkeypatch.setattr(audit_service, "check_packages", lambda files: _async_value([]))
+
+    async def review(pr: PullRequestData, rules: list[Finding]) -> LLMReview:
+        return LLMReview(
+            summary="Review complete with findings that are filtered before reporting.",
+            findings=[
+                LLMFinding(
+                    file="src/app.py",
+                    category="logic",
+                    severity=Severity.HIGH,
+                    title="Missing authorization",
+                    description="The endpoint has no access control.",
+                    suggestion="Add authorization.",
+                    confidence=0.9,
+                ),
+                LLMFinding(
+                    file="tests/test_app.py",
+                    line=1,
+                    category="logic",
+                    severity=Severity.HIGH,
+                    title="Test concern",
+                    description="A test concern.",
+                    suggestion="Update the test.",
+                    confidence=0.9,
+                ),
+            ],
+        )
+
+    monkeypatch.setattr(audit_service, "review_pr", review)
+
+    report = await audit_service.run_audit(
+        "https://github.com/acme/widget/pull/42"
+    )
+
+    assert report.findings == []
 
 
 def test_dedupe_llm_findings_by_line_or_matching_title_keywords() -> None:

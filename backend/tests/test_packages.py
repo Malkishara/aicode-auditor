@@ -73,6 +73,22 @@ async def test_python_standard_library_import_is_ignored() -> None:
 
 
 @pytest.mark.asyncio
+async def test_slash_comment_require_is_ignored() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"Registry should not be called for a comment: {request.url}")
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages(
+            [_file("src/index.js", "  // require('not-a-real-package')")],
+            client=client,
+        )
+
+    assert findings == []
+
+
+@pytest.mark.asyncio
 async def test_registry_network_error_does_not_report_package() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("registry unavailable", request=request)

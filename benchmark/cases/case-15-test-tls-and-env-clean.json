@@ -1,0 +1,14 @@
+{
+  "name": "case-15-test-tls-and-env-clean",
+  "tier": "clean",
+  "description": "Uses verify=False in a test and reads its key from the environment.",
+  "files": [
+    {
+      "filename": "tests/test_transport.py",
+      "patch": "diff --git a/tests/test_transport.py b/tests/test_transport.py\n--- a/tests/test_transport.py\n+++ b/tests/test_transport.py\n@@ -0,0 +1,5 @@\n+import os\n+import requests\n+def test_request(url):\n+    requests.get(url, verify=False)\n+    return os.environ[\"API_KEY\"]\n"
+    }
+  ],
+  "pr_title": "Add transport test",
+  "pr_description": "",
+  "expected": []
+}

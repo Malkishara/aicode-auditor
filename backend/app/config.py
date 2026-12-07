@@ -18,6 +18,7 @@ class Settings:
     anthropic_api_key: str = os.getenv("ANTHROPIC_API_KEY", "")
     anthropic_model: str = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
     llm_max_tokens: int = int(os.getenv("LLM_MAX_TOKENS", "4096"))
+    llm_min_confidence: float = float(os.getenv("LLM_MIN_CONFIDENCE", "0.7"))
 
 
 settings = Settings()

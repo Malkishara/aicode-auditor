@@ -83,7 +83,7 @@ def _use_anthropic_provider(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_valid_tool_output_is_parsed_with_usage() -> None:
     fake = _FakeClient([_response({"summary": "A concise review.", "findings": [_finding()]})])
 
-    review = await review_pr(_pr(), [], client=fake)
+    review = await review_pr(_pr(), client=fake)
 
     assert review.summary == "A concise review."
     assert len(review.findings) == 1
@@ -94,12 +94,62 @@ async def test_valid_tool_output_is_parsed_with_usage() -> None:
 
 
 @pytest.mark.asyncio
+async def test_finding_basename_matches_unique_changed_file() -> None:
+    pr = _pr()
+    pr.files.append(
+        ChangedFile(
+            filename="docs/readme.md",
+            status="modified",
+            additions=1,
+            deletions=0,
+            patch="+Notes\n",
+        )
+    )
+    fake = _FakeClient(
+        [_response({"summary": "A concise review.", "findings": [_finding(file="app.py")]})]
+    )
+
+    review = await review_pr(pr, client=fake)
+
+    assert len(review.findings) == 1
+    assert review.findings[0].file == "src/app.py"
+    assert review.findings_dropped_by_reason == {}
+
+
+@pytest.mark.asyncio
+async def test_missing_or_unmatched_file_uses_the_only_changed_file() -> None:
+    missing_file = _finding()
+    del missing_file["file"]
+    fake = _FakeClient(
+        [
+            _response(
+                {
+                    "summary": "A concise review.",
+                    "findings": [
+                        missing_file,
+                        _finding(file="unmatched.py"),
+                    ],
+                }
+            )
+        ]
+    )
+
+    review = await review_pr(_pr(), client=fake)
+
+    assert [finding.file for finding in review.findings] == [
+        "src/app.py",
+        "src/app.py",
+    ]
+    assert review.findings_dropped_by_reason == {}
+
+
+@pytest.mark.asyncio
 async def test_invalid_output_is_retried_once_then_raises() -> None:
     invalid = {"summary": "Bad output", "findings": [_finding(confidence=2.0)]}
     fake = _FakeClient([_response(invalid), _response(invalid)])
 
     with pytest.raises(LLMOutputError):
-        await review_pr(_pr(), [], client=fake)
+        await review_pr(_pr(), client=fake)
 
     assert len(fake.messages.calls) == 2
     retry_prompt = fake.messages.calls[1]["messages"][0]["content"]
@@ -107,7 +157,17 @@ async def test_invalid_output_is_retried_once_then_raises() -> None:
 
 
 @pytest.mark.asyncio
-async def test_unknown_file_findings_are_dropped() -> None:
+async def test_unknown_file_findings_are_dropped_and_counted() -> None:
+    pr = _pr()
+    pr.files.append(
+        ChangedFile(
+            filename="docs/readme.md",
+            status="modified",
+            additions=1,
+            deletions=0,
+            patch="+Notes\n",
+        )
+    )
     fake = _FakeClient(
         [
             _response(
@@ -119,9 +179,10 @@ async def test_unknown_file_findings_are_dropped() -> None:
         ]
     )
 
-    review = await review_pr(_pr(), [], client=fake)
+    review = await review_pr(pr, client=fake)
 
     assert review.findings == []
+    assert review.findings_dropped_by_reason == {"unknown_file": 1}
 
 
 @pytest.mark.asyncio
@@ -130,9 +191,10 @@ async def test_low_confidence_findings_are_dropped() -> None:
         [_response({"summary": "Review complete.", "findings": [_finding(confidence=0.49)]})]
     )
 
-    review = await review_pr(_pr(), [], client=fake)
+    review = await review_pr(_pr(), client=fake)
 
     assert review.findings == []
+    assert review.findings_dropped_by_reason == {"low_confidence": 1}
 
 
 @pytest.mark.asyncio
@@ -158,13 +220,17 @@ async def test_minimum_confidence_is_configurable(monkeypatch: pytest.MonkeyPatc
         ]
     )
 
-    review = await review_pr(_pr(), [], client=fake)
+    review = await review_pr(_pr(), client=fake)
 
     assert [finding.confidence for finding in review.findings] == [0.8]
 
 
-def test_default_minimum_confidence_is_point_seven() -> None:
-    assert Settings().llm_min_confidence == 0.7
+def test_default_minimum_confidence_is_point_six(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LLM_MIN_CONFIDENCE", raising=False)
+
+    assert Settings().llm_min_confidence == 0.6
 
 
 @pytest.mark.asyncio
@@ -181,4 +247,4 @@ async def test_missing_api_key_raises_auth_error(monkeypatch: pytest.MonkeyPatch
     )
 
     with pytest.raises(LLMAuthError):
-        await review_pr(_pr(), [])
+        await review_pr(_pr())

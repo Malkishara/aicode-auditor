@@ -57,6 +57,9 @@ class ReportStats(BaseModel):
     low: int = 0
     info: int = 0
     duplicates_dropped: int = Field(default=0, ge=0)
+    llm_findings_kept: int = Field(default=0, ge=0)
+    llm_findings_dropped: int = Field(default=0, ge=0)
+    llm_findings_dropped_by_reason: dict[str, int] = Field(default_factory=dict)
     files_analyzed: int = Field(ge=0)
     files_analyzed_by_rules: int = Field(default=0, ge=0)
     files_skipped: list[SkippedFile] = Field(default_factory=list)

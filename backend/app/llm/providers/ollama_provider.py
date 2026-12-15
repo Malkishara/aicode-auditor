@@ -8,7 +8,7 @@ from app.config import settings
 from app.llm.errors import LLMError, LLMOutputError
 from app.llm.prompts import OLLAMA_SYSTEM_PROMPT, build_user_prompt
 from app.llm.schema import LLMReview
-from app.models import Finding, PullRequestData
+from app.models import PullRequestData
 
 _MAX_VALIDATION_ERROR_CHARS = 2_000
 
@@ -88,9 +88,8 @@ async def _post_chat(
 async def _review_with_client(
     client: httpx.AsyncClient,
     pr: PullRequestData,
-    rule_findings: list[Finding],
 ) -> tuple[LLMReview, dict[str, int]]:
-    user_prompt = build_user_prompt(pr, rule_findings)
+    user_prompt = build_user_prompt(pr)
     first_body = await _post_chat(client, user_prompt)
     usage = _usage(first_body)
 
@@ -122,13 +121,12 @@ async def _review_with_client(
 
 async def review_with_ollama(
     pr: PullRequestData,
-    rule_findings: list[Finding],
     client: httpx.AsyncClient | None = None,
 ) -> tuple[LLMReview, dict[str, int]]:
     if client is not None:
-        return await _review_with_client(client, pr, rule_findings)
+        return await _review_with_client(client, pr)
 
     async with httpx.AsyncClient(
         timeout=settings.ollama_timeout_seconds
     ) as ollama_client:
-        return await _review_with_client(ollama_client, pr, rule_findings)
+        return await _review_with_client(ollama_client, pr)

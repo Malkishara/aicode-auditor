@@ -2,9 +2,6 @@ import argparse
 import asyncio
 from time import perf_counter
 
-from app.checks.packages import check_packages
-from app.checks.patterns import check_patterns
-from app.checks.secrets import check_secrets
 from app.config import settings
 from app.github.fetch_pr import GitHubError, fetch_pr
 from app.github.parse_pr_url import parse_pr_url
@@ -18,12 +15,7 @@ async def _review_url(
     started_at = perf_counter()
     owner, repository, number = parse_pr_url(url)
     pull_request = await fetch_pr(owner, repository, number)
-    rule_findings = [
-        *check_secrets(pull_request.files),
-        *check_patterns(pull_request.files),
-        *(await check_packages(pull_request.files)),
-    ]
-    review = await review_pr(pull_request, rule_findings)
+    review = await review_pr(pull_request)
     provider = settings.llm_provider
     model = (
         settings.anthropic_model

@@ -15,7 +15,7 @@ from app.config import settings
 from app.llm.errors import LLMAuthError, LLMError, LLMOutputError, LLMRateLimitError
 from app.llm.prompts import SYSTEM_PROMPT, build_user_prompt
 from app.llm.schema import LLM_REVIEW_JSON_SCHEMA, LLMReview
-from app.models import Finding, PullRequestData
+from app.models import PullRequestData
 
 _REQUEST_TIMEOUT_SECONDS = 60.0
 _MAX_VALIDATION_ERROR_CHARS = 2_000
@@ -77,9 +77,8 @@ def _usage(response: Any) -> dict[str, int]:
 async def _review_with_client(
     client: Any,
     pr: PullRequestData,
-    rule_findings: list[Finding],
 ) -> tuple[LLMReview, dict[str, int]]:
-    user_prompt = build_user_prompt(pr, rule_findings)
+    user_prompt = build_user_prompt(pr)
     first_response = await _request_review(client, user_prompt)
     usage = _usage(first_response)
 
@@ -111,11 +110,10 @@ async def _review_with_client(
 
 async def review_with_anthropic(
     pr: PullRequestData,
-    rule_findings: list[Finding],
     client: Any = None,
 ) -> tuple[LLMReview, dict[str, int]]:
     if client is not None:
-        return await _review_with_client(client, pr, rule_findings)
+        return await _review_with_client(client, pr)
 
     if not settings.anthropic_api_key.strip():
         raise LLMAuthError("ANTHROPIC_API_KEY is required to review a pull request.")
@@ -124,4 +122,4 @@ async def review_with_anthropic(
         api_key=settings.anthropic_api_key,
         timeout=_REQUEST_TIMEOUT_SECONDS,
     ) as anthropic_client:
-        return await _review_with_client(anthropic_client, pr, rule_findings)
+        return await _review_with_client(anthropic_client, pr)

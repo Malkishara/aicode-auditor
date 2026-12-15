@@ -91,7 +91,7 @@ async def test_valid_response_parsed_and_request_has_expected_options(
         return _response([_finding()])
 
     async with _client(httpx.MockTransport(handler)) as client:
-        review = await review_pr(_pr(), [], client=client)
+        review = await review_pr(_pr(), client=client)
 
     assert review.summary == "A concise review."
     assert len(review.findings) == 1
@@ -117,7 +117,7 @@ async def test_invalid_json_retries_once_then_raises(
 
     async with _client(httpx.MockTransport(handler)) as client:
         with pytest.raises(LLMOutputError):
-            await review_pr(_pr(), [], client=client)
+            await review_pr(_pr(), client=client)
 
     assert len(requests) == 2
     retry_body = json.loads(requests[1].content)
@@ -133,7 +133,7 @@ async def test_connection_error_explains_how_to_start_ollama(
 
     async with _client(httpx.MockTransport(handler)) as client:
         with pytest.raises(LLMError, match="Ollama is not running"):
-            await review_pr(_pr(), [], client=client)
+            await review_pr(_pr(), client=client)
 
 
 @pytest.mark.asyncio
@@ -143,7 +143,7 @@ async def test_timeout_error_is_clear(ollama_settings: Settings) -> None:
 
     async with _client(httpx.MockTransport(handler)) as client:
         with pytest.raises(LLMError, match="timed out after 1 seconds"):
-            await review_pr(_pr(), [], client=client)
+            await review_pr(_pr(), client=client)
 
 
 @pytest.mark.asyncio
@@ -155,13 +155,24 @@ async def test_404_explains_how_to_pull_the_model(
 
     async with _client(httpx.MockTransport(handler)) as client:
         with pytest.raises(LLMError, match="ollama pull"):
-            await review_pr(_pr(), [], client=client)
+            await review_pr(_pr(), client=client)
 
 
 @pytest.mark.asyncio
 async def test_unknown_file_and_low_confidence_findings_are_dropped(
     ollama_settings: Settings,
 ) -> None:
+    pr = _pr()
+    pr.files.append(
+        ChangedFile(
+            filename="docs/readme.md",
+            status="modified",
+            additions=1,
+            deletions=0,
+            patch="+Notes\n",
+        )
+    )
+
     async def handler(request: httpx.Request) -> httpx.Response:
         return _response(
             [
@@ -171,6 +182,10 @@ async def test_unknown_file_and_low_confidence_findings_are_dropped(
         )
 
     async with _client(httpx.MockTransport(handler)) as client:
-        review = await review_pr(_pr(), [], client=client)
+        review = await review_pr(pr, client=client)
 
     assert review.findings == []
+    assert review.findings_dropped_by_reason == {
+        "unknown_file": 1,
+        "low_confidence": 1,
+    }

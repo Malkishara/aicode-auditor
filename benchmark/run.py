@@ -263,7 +263,7 @@ async def run_case(
     if mode == "rules":
         findings: list[Finding] | list[LLMFinding] = rule_findings
     else:
-        review = await llm_client.review_pr(pr, rule_findings)
+        review = await llm_client.review_pr(pr)
         llm_findings = _usable_llm_findings(review.findings, pr, rule_findings)
         if mode == "llm":
             findings = llm_findings

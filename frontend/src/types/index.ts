@@ -38,6 +38,10 @@ export interface ReportStats {
   medium: number;
   low: number;
   info: number;
+  duplicates_dropped: number;
+  llm_findings_kept: number;
+  llm_findings_dropped: number;
+  llm_findings_dropped_by_reason: Record<string, number>;
   files_analyzed: number;
   files_analyzed_by_rules: number;
   files_skipped: Array<{

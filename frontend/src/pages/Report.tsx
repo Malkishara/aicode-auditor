@@ -17,6 +17,16 @@ const severityStyles: Record<Severity, string> = {
   info: "border-slate-700 bg-slate-800 text-slate-300",
 };
 
+const llmDropReasonLabels: Record<string, string> = {
+  dedupe: "duplicate",
+  duplicate: "duplicate",
+  low_confidence: "low confidence",
+  min_confidence: "low confidence",
+  no_line: "no line",
+  test_file: "test file",
+  unknown_file: "unknown file",
+};
+
 function ReportSkeleton() {
   return (
     <main aria-label="Loading report" className="mx-auto max-w-6xl animate-pulse px-4 py-10 sm:px-6">
@@ -128,6 +138,15 @@ export default function Report() {
   const skippedFileExamples = [
     ...new Set(report.stats.files_skipped.map(({ file }) => fileExtension(file))),
   ].slice(0, 2);
+  const llmDropReasons = Object.entries(
+    report.stats.llm_findings_dropped_by_reason ?? {},
+  )
+    .filter(([, count]) => count > 0)
+    .map(
+      ([reason, count]) =>
+        `${count} ${llmDropReasonLabels[reason] ?? reason.replace(/_/g, " ")}`,
+    )
+    .join(", ");
 
   function setFindingExpanded(findingId: string, expanded: boolean) {
     setExpandedFindingIds((current) => {
@@ -400,6 +419,14 @@ export default function Report() {
             {report.llm.input_tokens + report.llm.output_tokens} tokens ·{" "}
             {report.llm.duration_seconds.toFixed(1)}s
           </>
+        )}
+        {report.llm.enabled && !report.llm.error && (
+          <p className="mt-1">
+            AI review: {report.stats.llm_findings_kept}{" "}
+            {report.stats.llm_findings_kept === 1 ? "finding" : "findings"} (
+            {report.stats.llm_findings_dropped} dropped
+            {llmDropReasons ? `: ${llmDropReasons}` : ""})
+          </p>
         )}
       </footer>
     </main>

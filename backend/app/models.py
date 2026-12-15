@@ -45,6 +45,11 @@ class FileRisk(BaseModel):
     is_test_file: bool
 
 
+class SkippedFile(BaseModel):
+    file: str
+    reason: str
+
+
 class ReportStats(BaseModel):
     critical: int = 0
     high: int = 0
@@ -53,12 +58,16 @@ class ReportStats(BaseModel):
     info: int = 0
     duplicates_dropped: int = Field(default=0, ge=0)
     files_analyzed: int = Field(ge=0)
+    files_analyzed_by_rules: int = Field(default=0, ge=0)
+    files_skipped: list[SkippedFile] = Field(default_factory=list)
+    languages_covered: list[str] = Field(default_factory=list)
     truncated: bool
 
 
 class LLMMetadata(BaseModel):
-    provider: str
-    model: str
+    enabled: bool
+    provider: str | None
+    model: str | None
     input_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
     duration_seconds: float = Field(ge=0)

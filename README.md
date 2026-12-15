@@ -68,6 +68,7 @@ Rules catch all benchmarked easy cases, but miss most hard cases. The 1B model a
 
 ## Limitations
 
+- Pattern checks cover Python, JavaScript/TypeScript, Java, Properties, YAML, and XML; other languages get secret scanning and LLM review only.
 - Pattern checks do not catch aliased `eval`, formatted SQL, split secrets, or missing authorization logic.
 - Small local models can be unreliable and may add false positives without finding more issues.
 - Analysis is limited to the pull request diff; it does not understand the full codebase.

@@ -15,6 +15,19 @@ def _file(filename: str, line: str) -> ChangedFile:
     )
 
 
+def _file_with_lines(filename: str, lines: list[str]) -> ChangedFile:
+    patch = f"@@ -0,0 +1,{len(lines)} @@\n" + "\n".join(
+        f"+{line}" for line in lines
+    )
+    return ChangedFile(
+        filename=filename,
+        status="modified",
+        additions=len(lines),
+        deletions=0,
+        patch=patch,
+    )
+
+
 @pytest.mark.asyncio
 async def test_hallucinated_package_is_reported_from_pypi() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
@@ -144,3 +157,55 @@ async def test_imported_python_package_mapping_detects_missing_package() -> None
 
     assert len(findings) == 1
     assert findings[0].description.find("beautifulsoup4") >= 0
+
+
+@pytest.mark.asyncio
+async def test_maven_pom_dependency_404_is_reported() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "repo1.maven.org"
+        assert request.url.path == (
+            "/maven2/com/example/fake-auditor-lib/maven-metadata.xml"
+        )
+        return httpx.Response(404, request=request)
+
+    pom = _file_with_lines(
+        "pom.xml",
+        [
+            "<dependencies>",
+            "  <dependency>",
+            "    <groupId>com.example</groupId>",
+            "    <artifactId>fake-auditor-lib</artifactId>",
+            "    <version>1.0.0</version>",
+            "  </dependency>",
+            "</dependencies>",
+        ],
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages([pom], client=client)
+
+    assert len(findings) == 1
+    assert findings[0].title == "Possible hallucinated package (slopsquatting risk)"
+    assert findings[0].severity.value == "critical"
+    assert findings[0].file == "pom.xml"
+
+
+@pytest.mark.asyncio
+async def test_gradle_dependency_with_maven_200_is_not_reported() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == (
+            "/maven2/org/example/known-auditor-lib/maven-metadata.xml"
+        )
+        return httpx.Response(200, text="<metadata/>", request=request)
+
+    gradle = _file(
+        "build.gradle",
+        "implementation 'org.example:known-auditor-lib:2.1.0'",
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+        findings = await check_packages([gradle], client=client)
+
+    assert findings == []

@@ -3,31 +3,12 @@ from urllib.parse import quote
 import httpx
 
 from app.config import settings
+from app.checks.coverage import is_binary_file, is_lockfile
 from app.models import ChangedFile, PullRequestData
 
 _API_URL = "https://api.github.com"
 _PATCH_LIMIT = 60_000
 _MAX_FILE_PAGES = 3
-_LOCKFILES = {
-    "bun.lock",
-    "bun.lockb",
-    "cargo.lock",
-    "composer.lock",
-    "deno.lock",
-    "gemfile.lock",
-    "go.sum",
-    "gradle.lockfile",
-    "mix.lock",
-    "npm-shrinkwrap.json",
-    "package-lock.json",
-    "packages.lock.json",
-    "pipfile.lock",
-    "pnpm-lock.yaml",
-    "poetry.lock",
-    "podfile.lock",
-    "uv.lock",
-    "yarn.lock",
-}
 
 
 class GitHubError(Exception):
@@ -59,11 +40,7 @@ def _is_rate_limited(response: httpx.Response) -> bool:
 
 def _is_excluded_file(filename: str) -> bool:
     path_parts = filename.replace("\\", "/").lower().split("/")
-    return (
-        path_parts[-1] in _LOCKFILES
-        or "node_modules" in path_parts
-        or "dist" in path_parts
-    )
+    return "node_modules" in path_parts or "dist" in path_parts
 
 
 def _raise_for_github_error(response: httpx.Response) -> None:
@@ -118,7 +95,29 @@ async def fetch_pr(owner: str, repo: str, number: int) -> PullRequestData:
                 for file_data in page_files:
                     patch = file_data.get("patch")
                     filename = file_data.get("filename", "")
-                    if not patch or _is_excluded_file(filename):
+                    if _is_excluded_file(filename):
+                        continue
+                    if is_lockfile(filename) or is_binary_file(filename):
+                        changed_files.append(
+                            ChangedFile(
+                                filename=filename,
+                                status=file_data["status"],
+                                additions=file_data["additions"],
+                                deletions=file_data["deletions"],
+                                patch=None,
+                            )
+                        )
+                        continue
+                    if not patch:
+                        changed_files.append(
+                            ChangedFile(
+                                filename=filename,
+                                status=file_data["status"],
+                                additions=file_data["additions"],
+                                deletions=file_data["deletions"],
+                                patch=None,
+                            )
+                        )
                         continue
 
                     remaining = _PATCH_LIMIT - patch_size

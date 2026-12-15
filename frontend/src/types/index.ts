@@ -39,12 +39,19 @@ export interface ReportStats {
   low: number;
   info: number;
   files_analyzed: number;
+  files_analyzed_by_rules: number;
+  files_skipped: Array<{
+    file: string;
+    reason: string;
+  }>;
+  languages_covered: string[];
   truncated: boolean;
 }
 
 export interface LLMMetadata {
-  provider: string;
-  model: string;
+  enabled: boolean;
+  provider: string | null;
+  model: string | null;
   input_tokens: number;
   output_tokens: number;
   duration_seconds: number;

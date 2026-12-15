@@ -6,6 +6,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 
 from app import config
+from app.checks.coverage import coverage_for_files, is_binary_file, is_lockfile
 from app.checks.diff_utils import iter_added_lines
 from app.checks.path_utils import is_test_path
 from app.checks.packages import check_packages
@@ -205,12 +206,15 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
     rule_findings = [*secrets, *patterns, *packages]
     findings = list(rule_findings)
 
-    provider = config.settings.llm_provider
-    model = (
-        config.settings.anthropic_model
-        if provider == "anthropic"
-        else config.settings.ollama_model
-    )
+    provider: str | None = None
+    model: str | None = None
+    if use_llm:
+        provider = config.settings.llm_provider
+        model = (
+            config.settings.anthropic_model
+            if provider == "anthropic"
+            else config.settings.ollama_model
+        )
     input_tokens = 0
     output_tokens = 0
     llm_error: str | None = None
@@ -248,6 +252,9 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
     file_risks = score_files(findings)
     risk_score, risk_level = score_report(file_risks)
     summary = _summary_or_fallback(llm_summary, findings)
+    files_analyzed_by_rules, files_skipped, languages_covered = coverage_for_files(
+        pr.files
+    )
 
     stats = ReportStats(
         **{
@@ -255,7 +262,15 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
             for severity in Severity
         },
         duplicates_dropped=duplicates_dropped,
-        files_analyzed=len(pr.files),
+        files_analyzed=sum(
+            bool(changed_file.patch)
+            and not is_lockfile(changed_file.filename)
+            and not is_binary_file(changed_file.filename)
+            for changed_file in pr.files
+        ),
+        files_analyzed_by_rules=files_analyzed_by_rules,
+        files_skipped=files_skipped,
+        languages_covered=languages_covered,
         truncated=pr.truncated,
     )
     report = Report(
@@ -271,6 +286,7 @@ async def run_audit(pr_url: str, use_llm: bool = True) -> Report:
         file_risks=file_risks,
         stats=stats,
         llm=LLMMetadata(
+            enabled=use_llm,
             provider=provider,
             model=model,
             input_tokens=input_tokens,

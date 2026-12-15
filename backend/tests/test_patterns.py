@@ -27,6 +27,35 @@ def test_comment_lines_with_risky_code_are_ignored() -> None:
     assert findings == []
 
 
+def test_java_hostname_verifier_method_returning_true_is_reported() -> None:
+    risky = (
+        "HostnameVerifier verifier = new HostnameVerifier() { "
+        "public boolean verify(String host, SSLSession session) { return true; } };"
+    )
+    safe = (
+        "HostnameVerifier verifier = new HostnameVerifier() { "
+        "public boolean verify(String host, SSLSession session) { "
+        "return host.equals(session.getPeerHost()); } };"
+    )
+
+    assert check_patterns([_file(risky, "src/Hostname.java")])
+    assert check_patterns([_file(safe, "src/Hostname.java")]) == []
+
+
+def test_java_empty_exception_handler_is_reported() -> None:
+    assert check_patterns(
+        [_file("try { run(); } catch (Exception e) {}", "src/EmptyCatch.java")]
+    )
+    assert check_patterns(
+        [
+            _file(
+                "try { run(); } catch (Exception e) { recover(); }",
+                "src/EmptyCatch.java",
+            )
+        ]
+    ) == []
+
+
 @pytest.mark.parametrize(
     ("filename", "line"),
     [
@@ -210,3 +239,120 @@ def test_own_rule_definitions_are_skipped_only_in_check_module_paths() -> None:
 
     assert check_patterns([rule_definition]) == []
     assert check_patterns([matching_code])
+
+
+@pytest.mark.parametrize(
+    ("filename", "risky_line", "safe_line", "expected_severity"),
+    [
+        (
+            "src/Command.java",
+            "Runtime.getRuntime().exec(command);",
+            'Runtime.getRuntime().exec("whoami");',
+            Severity.HIGH,
+        ),
+        (
+            "src/Command.java",
+            "new ProcessBuilder(command, options);",
+            'new ProcessBuilder("git", "status");',
+            Severity.HIGH,
+        ),
+        (
+            "src/Query.java",
+            'statement.executeQuery("SELECT * FROM users WHERE id = " + userId);',
+            'connection.prepareStatement("SELECT * FROM users WHERE id = ?");',
+            Severity.HIGH,
+        ),
+        (
+            "src/Query.java",
+            'String sql = "SELECT * FROM users WHERE id = " + userId; connection.createStatement();',
+            'String sql = "SELECT * FROM users WHERE id = ?"; connection.createStatement();',
+            Severity.HIGH,
+        ),
+        (
+            "src/Digest.java",
+            'MessageDigest.getInstance("MD5");',
+            'MessageDigest.getInstance("SHA-256");',
+            Severity.MEDIUM,
+        ),
+        (
+            "src/Deserialize.java",
+            "new ObjectInputStream(input);",
+            "new ObjectOutputStream(output);",
+            Severity.HIGH,
+        ),
+        (
+            "src/Tls.java",
+            "TrustManager manager = new X509TrustManager() { public void checkServerTrusted(X509Certificate[] chain, String authType) {} };",
+            "TrustManager manager = new X509TrustManager() { public void checkServerTrusted(X509Certificate[] chain, String authType) { validate(chain); } };",
+            Severity.HIGH,
+        ),
+        (
+            "src/Hostname.java",
+            "HostnameVerifier verifier = (host, session) -> true;",
+            "HostnameVerifier verifier = (host, session) -> host.equals(session.getPeerHost());",
+            Severity.HIGH,
+        ),
+        (
+            "src/Cors.java",
+            '@CrossOrigin(origins = "*")',
+            '@CrossOrigin(origins = "https://example.com")',
+            Severity.MEDIUM,
+        ),
+        (
+            "src/Cors.java",
+            'config.allowedOrigins("*");',
+            'config.allowedOrigins("https://example.com");',
+            Severity.MEDIUM,
+        ),
+        (
+            "src/Exceptions.java",
+            "try { run(); } catch (Exception e) { e.printStackTrace(); }",
+            'try { run(); } catch (Exception e) { logger.error("Request failed", e); }',
+            Severity.LOW,
+        ),
+    ],
+)
+def test_java_patterns_have_positive_and_negative_cases(
+    filename: str,
+    risky_line: str,
+    safe_line: str,
+    expected_severity: Severity,
+) -> None:
+    findings = check_patterns([_file(risky_line, filename)])
+
+    assert len(findings) == 1
+    assert findings[0].severity == expected_severity
+    assert check_patterns([_file(safe_line, filename)]) == []
+
+
+@pytest.mark.parametrize(
+    ("filename", "line", "should_report"),
+    [
+        ("src/main/resources/application.properties", "spring.datasource.password=hunter2", True),
+        ("src/main/resources/application.yml", "spring.datasource.password: hunter2", True),
+        ("src/main/resources/application.yml", "api-key: ${SERVICE_API_KEY}", False),
+        ("src/main/resources/application.properties", "password=${DB_PASSWORD}", False),
+    ],
+)
+def test_application_configuration_secrets(
+    filename: str,
+    line: str,
+    should_report: bool,
+) -> None:
+    findings = check_patterns([_file(line, filename)])
+
+    assert bool(findings) is should_report
+    if findings:
+        assert findings[0].severity == Severity.HIGH
+        assert "hunter2" not in (findings[0].snippet or "")
+
+
+def test_java_rules_ignore_block_comments_and_string_literals() -> None:
+    findings = check_patterns(
+        [
+            _file("/* Runtime.getRuntime().exec(command); */", "src/Comment.java"),
+            _file('String note = "new ObjectInputStream(input)";', "src/String.java"),
+        ]
+    )
+
+    assert findings == []

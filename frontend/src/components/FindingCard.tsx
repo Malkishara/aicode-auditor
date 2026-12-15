@@ -1,8 +1,9 @@
-import { useState } from "react";
 import type { Finding, Severity } from "../types";
 
 type FindingCardProps = {
   finding: Finding;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
 };
 
 const severityStyles: Record<Severity, string> = {
@@ -17,10 +18,11 @@ function readableCategory(category: Finding["category"]): string {
   return category.replace(/_/g, " ");
 }
 
-export default function FindingCard({ finding }: FindingCardProps) {
-  const [expanded, setExpanded] = useState(
-    finding.severity === "critical" || finding.severity === "high",
-  );
+export default function FindingCard({
+  finding,
+  expanded,
+  onExpandedChange,
+}: FindingCardProps) {
   const contentId = `finding-${finding.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 
   return (
@@ -29,7 +31,7 @@ export default function FindingCard({ finding }: FindingCardProps) {
         aria-controls={contentId}
         aria-expanded={expanded}
         className="flex w-full items-start justify-between gap-4 p-4 text-left transition hover:bg-slate-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 sm:p-5"
-        onClick={() => setExpanded((value) => !value)}
+        onClick={() => onExpandedChange(!expanded)}
         type="button"
       >
         <span className="min-w-0">
@@ -51,6 +53,9 @@ export default function FindingCard({ finding }: FindingCardProps) {
             {finding.file}
             {finding.line !== null ? `:${finding.line}` : ""}
           </span>
+          <span className="mt-2 block truncate text-sm text-slate-400">
+            {finding.description}
+          </span>
         </span>
         <svg
           aria-hidden="true"
@@ -67,28 +72,36 @@ export default function FindingCard({ finding }: FindingCardProps) {
           />
         </svg>
       </button>
-      {expanded && (
-        <div className="space-y-4 border-t border-slate-800 px-4 py-4 sm:px-5 sm:py-5" id={contentId}>
-          <p className="whitespace-pre-line text-sm leading-6 text-slate-300">
-            {finding.description}
-          </p>
-          {finding.snippet && (
-            <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs leading-5 text-slate-300">
-              <code>{finding.snippet}</code>
-            </pre>
-          )}
-          {finding.suggestion && (
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-400/5 p-4">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                Suggested fix
-              </h4>
-              <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-300">
-                {finding.suggestion}
-              </p>
-            </div>
-          )}
+      <div
+        aria-hidden={!expanded}
+        className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
+          expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        }`}
+        id={contentId}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="space-y-4 border-t border-slate-800 px-4 py-4 sm:px-5 sm:py-5">
+            <p className="whitespace-pre-line text-sm leading-6 text-slate-300">
+              {finding.description}
+            </p>
+            {finding.snippet && (
+              <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs leading-5 text-slate-300">
+                <code>{finding.snippet}</code>
+              </pre>
+            )}
+            {finding.suggestion && (
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-400/5 p-4">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                  Suggested fix
+                </h4>
+                <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-300">
+                  {finding.suggestion}
+                </p>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </article>
   );
 }

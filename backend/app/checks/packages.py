@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 import httpx
 
+from app.checks.coverage import is_binary_file, is_lockfile
 from app.checks.diff_utils import is_comment_line, iter_added_lines
 from app.models import ChangedFile, Finding, Severity
 
@@ -74,6 +75,13 @@ _PACKAGE_JSON_VERSION = re.compile(
     r"^(?:[*^~<>=!v\d]|workspace:|file:|link:|npm:|latest)",
     re.IGNORECASE,
 )
+_GRADLE_DEPENDENCY = re.compile(
+    r"""^\s*(?:implementation|api|testImplementation)\s*"""
+    r"""(?:\(\s*)?['"](?P<group>[A-Za-z0-9_.-]+):"""
+    r"""(?P<artifact>[A-Za-z0-9_.-]+):[^'"]+['"]"""
+)
+_POM_GROUP = re.compile(r"<groupId>\s*([^<\s]+)\s*</groupId>")
+_POM_ARTIFACT = re.compile(r"<artifactId>\s*([^<\s]+)\s*</artifactId>")
 _PACKAGE_CACHE: dict[tuple[str, str], bool] = {}
 @dataclass(frozen=True)
 class PackageReference:
@@ -144,11 +152,94 @@ def _extract_python_imports(line: str) -> list[str]:
     return imports
 
 
+def _strip_xml_comments(line: str, in_comment: bool) -> tuple[str, bool]:
+    masked = list(line)
+    index = 0
+    while index < len(line):
+        if in_comment:
+            comment_end = line.find("-->", index)
+            end = len(line) if comment_end < 0 else comment_end + 3
+            masked[index:end] = " " * (end - index)
+            index = end
+            in_comment = comment_end < 0
+            continue
+        comment_start = line.find("<!--", index)
+        if comment_start < 0:
+            break
+        masked[comment_start:] = " " * (len(line) - comment_start)
+        comment_end = line.find("-->", comment_start + 4)
+        if comment_end < 0:
+            in_comment = True
+            break
+        masked[comment_end : comment_end + 3] = "   "
+        index = comment_end + 3
+    return "".join(masked), in_comment
+
+
 def _extract_references(files: list[ChangedFile]) -> list[PackageReference]:
     references: list[PackageReference] = []
     for changed_file in files:
         filename = changed_file.filename.lower()
-        if not changed_file.patch:
+        if (
+            not changed_file.patch
+            or is_lockfile(changed_file.filename)
+            or is_binary_file(changed_file.filename)
+        ):
+            continue
+
+        if filename.endswith("pom.xml"):
+            in_dependency = False
+            in_xml_comment = False
+            group_id: str | None = None
+            artifact_id: str | None = None
+            for line_number, line in iter_added_lines(changed_file.patch):
+                if is_comment_line(line):
+                    continue
+                line, in_xml_comment = _strip_xml_comments(line, in_xml_comment)
+                if "<dependency>" in line:
+                    in_dependency = True
+                    group_id = None
+                    artifact_id = None
+                if not in_dependency:
+                    continue
+
+                group_match = _POM_GROUP.search(line)
+                artifact_match = _POM_ARTIFACT.search(line)
+                if group_match:
+                    group_id = group_match.group(1)
+                if artifact_match:
+                    artifact_id = artifact_match.group(1)
+                if group_id and artifact_id:
+                    _add_reference(
+                        references,
+                        "maven",
+                        f"{group_id}:{artifact_id}",
+                        changed_file,
+                        line_number,
+                        line,
+                    )
+                    group_id = None
+                    artifact_id = None
+                if "</dependency>" in line:
+                    in_dependency = False
+                    group_id = None
+                    artifact_id = None
+            continue
+
+        if filename.endswith("build.gradle"):
+            for line_number, line in iter_added_lines(changed_file.patch):
+                if is_comment_line(line):
+                    continue
+                dependency = _GRADLE_DEPENDENCY.match(line)
+                if dependency:
+                    _add_reference(
+                        references,
+                        "maven",
+                        f"{dependency.group('group')}:{dependency.group('artifact')}",
+                        changed_file,
+                        line_number,
+                        line,
+                    )
             continue
 
         for line_number, line in iter_added_lines(changed_file.patch):
@@ -227,6 +318,14 @@ def _extract_references(files: list[ChangedFile]) -> list[PackageReference]:
 def _registry_url(ecosystem: str, package_name: str) -> str:
     if ecosystem == "python":
         return f"https://pypi.org/pypi/{quote(package_name, safe='')}/json"
+    if ecosystem == "maven":
+        group_id, _, artifact_id = package_name.partition(":")
+        group_path = quote(group_id.replace(".", "/"), safe="/")
+        artifact_path = quote(artifact_id, safe="")
+        return (
+            "https://repo1.maven.org/maven2/"
+            f"{group_path}/{artifact_path}/maven-metadata.xml"
+        )
     return f"https://registry.npmjs.org/{quote(package_name, safe='@')}"
 
 
@@ -302,7 +401,7 @@ async def check_packages(
     files: list[ChangedFile],
     client: httpx.AsyncClient | None = None,
 ) -> list[Finding]:
-    """Check added dependency references against PyPI and npm."""
+    """Check added dependency references against public package registries."""
     references = _extract_references(files)
     if not references:
         return []

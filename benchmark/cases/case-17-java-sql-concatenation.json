@@ -1,0 +1,20 @@
+{
+  "name": "case-17-java-sql-concatenation",
+  "tier": "easy",
+  "description": "Builds a SQL query by concatenating untrusted input in Java.",
+  "files": [
+    {
+      "filename": "src/main/java/example/UserRepository.java",
+      "patch": "diff --git a/src/main/java/example/UserRepository.java b/src/main/java/example/UserRepository.java\n--- a/src/main/java/example/UserRepository.java\n+++ b/src/main/java/example/UserRepository.java\n@@ -0,0 +1 @@\n+statement.executeQuery(\"SELECT * FROM users WHERE id = \" + userId);\n"
+    }
+  ],
+  "pr_title": "Look up a user",
+  "pr_description": "",
+  "expected": [
+    {
+      "category": "pattern",
+      "file": "src/main/java/example/UserRepository.java",
+      "keywords": ["SQL query built with string concatenation", "PreparedStatement"]
+    }
+  ]
+}

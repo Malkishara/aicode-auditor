@@ -156,7 +156,7 @@ async def test_fetch_pr_raises_rate_limit_error(
 
 
 @pytest.mark.asyncio
-async def test_fetch_pr_skips_lockfiles_missing_patches_and_generated_paths(
+async def test_fetch_pr_keeps_skipped_files_for_coverage_and_excludes_generated_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
@@ -178,7 +178,15 @@ async def test_fetch_pr_skips_lockfiles_missing_patches_and_generated_paths(
 
     result = await fetch_pr("acme", "widget", 42)
 
-    assert [file.filename for file in result.files] == ["src/keep.py"]
+    assert [file.filename for file in result.files] == [
+        "package-lock.json",
+        "nested/yarn.lock",
+        "assets/image.png",
+        "src/keep.py",
+    ]
+    assert result.files[0].patch is None
+    assert result.files[1].patch is None
+    assert result.files[2].patch is None
 
 
 @pytest.mark.asyncio

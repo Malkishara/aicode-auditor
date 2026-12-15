@@ -131,6 +131,9 @@ async def test_run_audit_completes_flow_and_merges_sorted_findings(
     assert report.findings[0].source == "llm"
     assert report.findings[0].confidence == 0.8
     assert report.stats.duplicates_dropped == 1
+    assert report.llm.enabled is True
+    assert report.llm.provider is not None
+    assert report.llm.model is not None
     assert report.llm.input_tokens == 12
     assert report.llm.output_tokens == 7
     assert audit_service.get_report(report.id) == report
@@ -155,6 +158,9 @@ async def test_llm_failure_still_returns_rule_report(
     )
 
     assert len(report.findings) == 1
+    assert report.llm.enabled is True
+    assert report.llm.provider is not None
+    assert report.llm.model is not None
     assert report.llm.error == "model unavailable"
     assert report.summary == "1 issues found: 1 high"
 
@@ -177,8 +183,63 @@ async def test_use_llm_false_skips_review(monkeypatch: pytest.MonkeyPatch) -> No
     )
 
     assert report.summary == "No issues found"
+    assert report.llm.enabled is False
+    assert report.llm.provider is None
+    assert report.llm.model is None
     assert report.llm.error is None
     assert report.llm.input_tokens == 0
+
+
+@pytest.mark.asyncio
+async def test_report_includes_rule_coverage_and_skipped_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pr = _pr()
+    pr.files.extend(
+        [
+            ChangedFile(
+                filename="src/tool.go",
+                status="modified",
+                additions=1,
+                deletions=0,
+                patch="@@ -0,0 +1 @@\n+package tool\n",
+            ),
+            ChangedFile(
+                filename="package-lock.json",
+                status="modified",
+                additions=1,
+                deletions=0,
+                patch=None,
+            ),
+            ChangedFile(
+                filename="assets/logo.png",
+                status="modified",
+                additions=1,
+                deletions=0,
+                patch=None,
+            ),
+        ]
+    )
+    monkeypatch.setattr(audit_service, "fetch_pr", lambda *args: _async_value(pr))
+    monkeypatch.setattr(audit_service, "check_secrets", lambda files: [])
+    monkeypatch.setattr(audit_service, "check_patterns", lambda files: [])
+    monkeypatch.setattr(audit_service, "check_packages", lambda files: _async_value([]))
+
+    report = await audit_service.run_audit(
+        "https://github.com/acme/widget/pull/42",
+        use_llm=False,
+    )
+
+    assert report.stats.files_analyzed == 2
+    assert report.stats.files_analyzed_by_rules == 1
+    assert report.stats.languages_covered == ["Python"]
+    assert [
+        (file.file, file.reason) for file in report.stats.files_skipped
+    ] == [
+        ("src/tool.go", "language not supported by rule checks"),
+        ("package-lock.json", "lockfile"),
+        ("assets/logo.png", "binary file"),
+    ]
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,14 @@
+{
+  "name": "case-19-java-prepared-statement-clean",
+  "tier": "clean",
+  "description": "Uses a PreparedStatement parameter instead of concatenating SQL.",
+  "files": [
+    {
+      "filename": "src/main/java/example/UserRepository.java",
+      "patch": "diff --git a/src/main/java/example/UserRepository.java b/src/main/java/example/UserRepository.java\n--- a/src/main/java/example/UserRepository.java\n+++ b/src/main/java/example/UserRepository.java\n@@ -0,0 +1,3 @@\n+PreparedStatement statement = connection.prepareStatement(\"SELECT * FROM users WHERE id = ?\");\n+statement.setLong(1, userId);\n+statement.executeQuery();\n"
+    }
+  ],
+  "pr_title": "Safely look up a user",
+  "pr_description": "",
+  "expected": []
+}

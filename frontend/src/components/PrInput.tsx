@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 
 const examples = [
   "https://github.com/Malkishara/aicode-auditor/pull/2",
-  "https://github.com/tiangolo/fastapi/pull/1",
 ];
 const pullRequestUrlPattern =
   /^https:\/\/github\.com\/[^/\s?#]+\/[^/\s?#]+\/pull\/\d+\/?$/i;

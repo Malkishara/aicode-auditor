@@ -27,6 +27,7 @@ def _report() -> Report:
         summary="No issues found.",
         stats=ReportStats(files_analyzed=1, truncated=False),
         llm=LLMMetadata(
+            enabled=True,
             provider="ollama",
             model="llama3.2:1b",
             input_tokens=0,

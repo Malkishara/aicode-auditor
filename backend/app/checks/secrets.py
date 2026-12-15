@@ -1,5 +1,6 @@
 import re
 
+from app.checks.coverage import is_binary_file, is_lockfile
 from app.checks.diff_utils import is_comment_line, iter_added_lines
 from app.checks.path_utils import is_test_path, matches_ignore_paths
 from app.models import ChangedFile, Finding, Severity
@@ -86,7 +87,12 @@ def check_secrets(
     findings: list[Finding] = []
 
     for changed_file in files:
-        if matches_ignore_paths(changed_file.filename, ignore_paths) or not changed_file.patch:
+        if (
+            matches_ignore_paths(changed_file.filename, ignore_paths)
+            or is_lockfile(changed_file.filename)
+            or is_binary_file(changed_file.filename)
+            or not changed_file.patch
+        ):
             continue
 
         test_file = is_test_path(changed_file.filename)

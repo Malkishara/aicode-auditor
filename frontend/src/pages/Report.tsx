@@ -42,6 +42,12 @@ function formatCreatedAt(value: string): string {
   }).format(date);
 }
 
+function fileExtension(filename: string): string {
+  const basename = filename.split(/[\\/]/).pop() ?? filename;
+  const dot = basename.lastIndexOf(".");
+  return dot > 0 ? basename.slice(dot) : basename;
+}
+
 export default function Report() {
   const { id = "" } = useParams<{ id: string }>();
   const [report, setReport] = useState<AuditReport | null>(null);
@@ -50,6 +56,9 @@ export default function Report() {
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [showTestFindings, setShowTestFindings] = useState(false);
   const [copyMessage, setCopyMessage] = useState("");
+  const [expandedFindingIds, setExpandedFindingIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   useEffect(() => {
     let active = true;
@@ -58,6 +67,7 @@ export default function Report() {
     setFilter("all");
     setSelectedFile(null);
     setShowTestFindings(false);
+    setExpandedFindingIds(new Set());
     getReport(id)
       .then((result) => {
         if (active) setReport(result);
@@ -115,6 +125,24 @@ export default function Report() {
     return selectedFile === null || finding.file === selectedFile;
   });
   const filters: SeverityFilter[] = ["all", "critical", "high", "medium", "low"];
+  const skippedFileExamples = [
+    ...new Set(report.stats.files_skipped.map(({ file }) => fileExtension(file))),
+  ].slice(0, 2);
+
+  function setFindingExpanded(findingId: string, expanded: boolean) {
+    setExpandedFindingIds((current) => {
+      const next = new Set(current);
+      if (expanded) next.add(findingId);
+      else next.delete(findingId);
+      return next;
+    });
+  }
+
+  function setAllFindingsExpanded(expanded: boolean) {
+    setExpandedFindingIds(
+      expanded ? new Set(findings.map((finding) => finding.id)) : new Set(),
+    );
+  }
 
   async function copyReportLink() {
     try {
@@ -272,24 +300,107 @@ export default function Report() {
           </p>
         )}
 
+        {report.stats.files_skipped.length > 0 && (
+          <p className="mt-3 text-xs text-amber-300">
+            {report.stats.files_skipped.length}{" "}
+            {report.stats.files_skipped.length === 1 ? "file was" : "files were"} not covered by rule checks
+            {skippedFileExamples.length > 0 &&
+              ` (e.g. ${skippedFileExamples.join(", ")})`}
+            .
+          </p>
+        )}
+
+        <div className="mt-4 flex gap-2">
+          <button
+            className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            onClick={() => setAllFindingsExpanded(true)}
+            type="button"
+          >
+            Expand all
+          </button>
+          <button
+            className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            onClick={() => setAllFindingsExpanded(false)}
+            type="button"
+          >
+            Collapse all
+          </button>
+        </div>
+
         <div className="mt-4 space-y-3">
           {findings.length ? (
-            findings.map((finding) => <FindingCard finding={finding} key={finding.id} />)
+            findings.map((finding) => (
+              <FindingCard
+                expanded={expandedFindingIds.has(finding.id)}
+                finding={finding}
+                key={finding.id}
+                onExpandedChange={(expanded) =>
+                  setFindingExpanded(finding.id, expanded)
+                }
+              />
+            ))
           ) : (
-            <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/50 px-5 py-10 text-center">
-              <p className="font-medium text-slate-200">No findings match these filters.</p>
-              <p className="mt-1 text-sm text-slate-500">
-                Try another severity or show findings from test files.
-              </p>
-            </div>
+            report.findings.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-slate-900 px-5 py-6">
+                <p className="font-medium text-slate-200">
+                  No issues found by the checks that ran
+                </p>
+                <p className="mt-2 text-sm text-slate-400">
+                  Languages covered:{" "}
+                  {report.stats.languages_covered.length
+                    ? report.stats.languages_covered.join(", ")
+                    : "none"}
+                </p>
+                <p className="mt-1 text-sm text-slate-400">
+                  {report.stats.files_analyzed_by_rules}{" "}
+                  {report.stats.files_analyzed_by_rules === 1
+                    ? "file checked"
+                    : "files checked"}{" "}
+                  by rules.
+                </p>
+                <details className="mt-3 text-sm text-slate-400">
+                  <summary className="w-fit cursor-pointer transition hover:text-slate-200">
+                    Skipped files ({report.stats.files_skipped.length})
+                  </summary>
+                  {report.stats.files_skipped.length ? (
+                    <ul className="mt-2 space-y-1 pl-5">
+                      {report.stats.files_skipped.map((file) => (
+                        <li className="break-all" key={`${file.file}:${file.reason}`}>
+                          <code className="font-mono text-slate-300">{file.file}</code>
+                          {" — "}
+                          {file.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2">No files were skipped.</p>
+                  )}
+                </details>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/50 px-5 py-10 text-center">
+                <p className="font-medium text-slate-200">No findings match these filters.</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Try another severity or show findings from test files.
+                </p>
+              </div>
+            )
           )}
         </div>
       </section>
 
       <footer className="mt-10 border-t border-slate-800 pt-5 text-xs text-slate-500">
-        Reviewed with {report.llm.provider} · {report.llm.model} ·{" "}
-        {report.llm.input_tokens + report.llm.output_tokens} tokens ·{" "}
-        {report.llm.duration_seconds.toFixed(1)}s
+        {!report.llm.enabled ? (
+          "Rule-based checks only (AI review off)"
+        ) : report.llm.error ? (
+          "AI review unavailable"
+        ) : (
+          <>
+            Reviewed with {report.llm.provider} · {report.llm.model} ·{" "}
+            {report.llm.input_tokens + report.llm.output_tokens} tokens ·{" "}
+            {report.llm.duration_seconds.toFixed(1)}s
+          </>
+        )}
       </footer>
     </main>
   );
